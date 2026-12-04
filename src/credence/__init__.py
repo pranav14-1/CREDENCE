@@ -1,4 +1,4 @@
-"""bondval: illiquid bond valuation with calibrated, regime-adaptive uncertainty.
+"""CREDENCE: illiquid bond valuation with calibrated, regime-adaptive uncertainty.
 
 Pipeline (each stage is its own subpackage):
 

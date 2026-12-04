@@ -16,7 +16,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from bondval.contracts.enums import DayCount, Frequency, Rating
+from credence.contracts.enums import DayCount, Frequency, Rating
 
 _STRICT = ConfigDict(frozen=True, extra="forbid", str_strip_whitespace=True)
 

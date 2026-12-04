@@ -1,7 +1,7 @@
 """Public data contract: every byte of input and output passes through these schemas."""
 
-from bondval.contracts.enums import DayCount, Frequency, Rating
-from bondval.contracts.schemas import Bond, CurvePoint, Interval, Trade, Valuation
+from credence.contracts.enums import DayCount, Frequency, Rating, Scenario
+from credence.contracts.schemas import Bond, CurvePoint, Interval, Trade, Valuation
 
 __all__ = [
     "Bond",
@@ -10,6 +10,7 @@ __all__ = [
     "Frequency",
     "Interval",
     "Rating",
+    "Scenario",
     "Trade",
     "Valuation",
 ]

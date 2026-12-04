@@ -15,9 +15,9 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from tests.strategies import bonds, settle_dates, yields
 
-from bondval.contracts import Bond, DayCount, Frequency
-from bondval.pricing import price_bond
-from bondval.pricing.schedule import is_month_end
+from credence.contracts import Bond, DayCount, Frequency
+from credence.pricing import price_bond
+from credence.pricing.schedule import is_month_end
 
 pytestmark = pytest.mark.parity
 

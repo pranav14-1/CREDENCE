@@ -10,8 +10,8 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 from tests.strategies import bonds, settle_dates, yields
 
-from bondval.contracts import Bond
-from bondval.pricing import bond_yield, build_schedule, price_bond
+from credence.contracts import Bond
+from credence.pricing import bond_yield, build_schedule, price_bond
 
 
 @given(bond=bonds(), data=st.data(), y=yields)

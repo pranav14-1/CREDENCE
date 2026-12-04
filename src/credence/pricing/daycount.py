@@ -13,7 +13,7 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
-from bondval.contracts.enums import DayCount
+from credence.contracts.enums import DayCount
 
 DateArray = NDArray[np.datetime64]
 FloatArray = NDArray[np.float64]

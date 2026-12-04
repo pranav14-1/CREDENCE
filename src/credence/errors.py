@@ -5,17 +5,17 @@ these instead, so callers can tell bad data apart from bugs.
 """
 
 
-class BondValError(Exception):
+class CredenceError(Exception):
     """Base class for all expected, domain-level failures."""
 
 
-class ContractViolation(BondValError, ValueError):
+class ContractViolation(CredenceError, ValueError):
     """Input data breaks the published data contract (schema or business rule)."""
 
 
-class PricingError(BondValError):
+class PricingError(CredenceError):
     """The pricing engine cannot produce a valid number (e.g. yield solver failed)."""
 
 
-class InsufficientEvidence(BondValError):
+class InsufficientEvidence(CredenceError):
     """Not enough comparable or historical data to value the bond honestly."""

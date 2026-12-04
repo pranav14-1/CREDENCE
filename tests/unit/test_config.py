@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from bondval.config import RunConfig, make_rng
+from credence.config import RunConfig, make_rng
 
 
 def test_defaults() -> None:

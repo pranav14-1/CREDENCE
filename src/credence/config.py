@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from credence.contracts.enums import Scenario
+
 
 class RunConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -20,8 +22,16 @@ class RunConfig(BaseModel):
     data_dir: Path | None = None
     """Optional directory of real/evaluator data. If None, a synthetic market is generated."""
 
+    scenario: Scenario = Scenario.CREDIT_EVENT
+    """Synthetic regime, used only when ``data_dir`` is None."""
+
     confidence_levels: tuple[float, ...] = (0.80, 0.90, 0.95)
     """Nominal coverage levels for the reported prediction intervals."""
+
+    min_marketable_lot_cr: float = Field(default=5.0, ge=0.0)
+    """Trades below this face amount (₹ crore) are flagged non-representative (AMFI waterfall)."""
+    max_curve_stale_days: int = Field(default=5, ge=0)
+    """Use an earlier day's G-sec curve for at most this many days; never a later one."""
 
     @field_validator("confidence_levels")
     @classmethod

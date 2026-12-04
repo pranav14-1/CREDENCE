@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
-from bondval.contracts import Bond, CurvePoint, Interval, Rating, Trade, Valuation
+from credence.contracts import Bond, CurvePoint, Interval, Rating, Trade, Valuation
 
 
 def _bond_kwargs(**overrides: Any) -> dict[str, Any]:

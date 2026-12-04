@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 
-from bondval.contracts.enums import Frequency
+from credence.contracts.enums import Frequency
 
 
 def is_month_end(d: date) -> bool:

@@ -65,51 +65,6 @@ wheels = [
 ]
 
 [[package]]
-name = "bondval"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "lightgbm" },
-    { name = "numpy" },
-    { name = "plotly" },
-    { name = "polars" },
-    { name = "pydantic" },
-    { name = "scipy" },
-    { name = "typer" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "hypothesis" },
-    { name = "mypy" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "quantlib" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "lightgbm", specifier = "==4.7.0" },
-    { name = "numpy", specifier = "==2.5.5" },
-    { name = "plotly", specifier = "==7.2.0" },
-    { name = "polars", specifier = "==2.2.0" },
-    { name = "pydantic", specifier = "==2.14.4" },
-    { name = "scipy", specifier = "==1.18.1" },
-    { name = "typer", specifier = "==0.29.3" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "hypothesis", specifier = "==6.170.27" },
-    { name = "mypy", specifier = "==2.4.1" },
-    { name = "pytest", specifier = "==9.2.0" },
-    { name = "pytest-cov", specifier = "==7.1.0" },
-    { name = "quantlib", specifier = "==1.44" },
-    { name = "ruff", specifier = "==0.17.6" },
-]
-
-[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -140,6 +95,53 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/27/3f/96c567cff3bb1b82220de4b5d4a4b25d39f3132acf5dcce57188d052efb5/coverage-7.18.0-cp312-cp312-win_amd64.whl", hash = "sha256:87d3f47400b417932abc384b4f9bc3de6e3f2850676efad14d9b634f25d1c5d1", size = 233422, upload-time = "2026-11-29T20:34:48.999Z" },
     { url = "https://files.pythonhosted.org/packages/5f/0f/0545d5ff6424b77795c617319fdc762d83f4c6c8bd81fc1c203b50f59074/coverage-7.18.0-cp312-cp312-win_arm64.whl", hash = "sha256:78acddd1aed34874013c9071384616f890c73a2c586d5fca738e94c49e2afb14", size = 233394, upload-time = "2026-11-29T20:34:50.41Z" },
     { url = "https://files.pythonhosted.org/packages/17/f6/f3064179ce394e3013e95d0c04b9c479893b0ae59cba2a3da35e82618065/coverage-7.18.0-py3-none-any.whl", hash = "sha256:b4f867fe47373534b6caed43cbe3882a0f14766aa272e448a1cfc78595538185", size = 222287, upload-time = "2026-11-29T20:36:42.892Z" },
+]
+
+[[package]]
+name = "credence"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "lightgbm" },
+    { name = "numpy" },
+    { name = "plotly" },
+    { name = "polars" },
+    { name = "pydantic" },
+    { name = "rich" },
+    { name = "scipy" },
+    { name = "typer" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "hypothesis" },
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "quantlib" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lightgbm", specifier = "==4.7.0" },
+    { name = "numpy", specifier = "==2.5.5" },
+    { name = "plotly", specifier = "==7.2.0" },
+    { name = "polars", specifier = "==2.2.0" },
+    { name = "pydantic", specifier = "==2.14.4" },
+    { name = "rich", specifier = "==15.0.0" },
+    { name = "scipy", specifier = "==1.18.1" },
+    { name = "typer", specifier = "==0.29.3" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "hypothesis", specifier = "==6.170.27" },
+    { name = "mypy", specifier = "==2.4.1" },
+    { name = "pytest", specifier = "==9.2.0" },
+    { name = "pytest-cov", specifier = "==7.1.0" },
+    { name = "quantlib", specifier = "==1.44" },
+    { name = "ruff", specifier = "==0.17.6" },
 ]
 
 [[package]]

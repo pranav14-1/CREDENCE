@@ -1,7 +1,7 @@
 # One-command entry points. `make run` is the evaluator path: it builds the pinned
 # container and runs the full pipeline end to end, writing artifacts to ./out.
 
-IMAGE   ?= bondval:latest
+IMAGE   ?= credence:latest
 SEED    ?= 42
 OUT     ?= $(CURDIR)/out
 UID     := $(shell id -u)
@@ -32,7 +32,7 @@ setup: ## Create the local virtualenv exactly from uv.lock
 	uv sync --frozen
 
 local-run: setup ## Run the pipeline without Docker
-	uv run --frozen bondval run --seed $(SEED) --out $(OUT)
+	uv run --frozen credence run --seed $(SEED) --out $(OUT)
 
 test: setup ## Fast test suite (skips tests marked slow)
 	uv run --frozen pytest -m "not slow"

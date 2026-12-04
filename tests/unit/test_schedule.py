@@ -8,8 +8,8 @@ import pytest
 from hypothesis import given
 from tests.strategies import bonds
 
-from bondval.contracts import Bond, Frequency
-from bondval.pricing.schedule import add_months, build_schedule, is_month_end
+from credence.contracts import Bond, Frequency
+from credence.pricing.schedule import add_months, build_schedule, is_month_end
 
 
 def test_regular_annual() -> None:

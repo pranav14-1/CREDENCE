@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from bondval.contracts import DayCount
-from bondval.pricing.daycount import convention_code, thirty_360, year_fraction, ymd
+from credence.contracts import DayCount
+from credence.pricing.daycount import convention_code, thirty_360, year_fraction, ymd
 
 
 def _d(s: str) -> np.ndarray:

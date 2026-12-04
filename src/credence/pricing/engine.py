@@ -24,9 +24,9 @@ from datetime import date
 import numpy as np
 from numpy.typing import NDArray
 
-from bondval.errors import PricingError
-from bondval.pricing.book import FACE, BondBook
-from bondval.pricing.daycount import year_fraction
+from credence.errors import PricingError
+from credence.pricing.book import FACE, BondBook
+from credence.pricing.daycount import year_fraction
 
 FloatArray = NDArray[np.float64]
 
@@ -173,7 +173,11 @@ def accrued_interest(book: BondBook, settle: SettleInput) -> FloatArray:
 
 
 def yield_from_price(
-    book: BondBook, settle: SettleInput, clean_price: float | FloatArray
+    book: BondBook,
+    settle: SettleInput,
+    clean_price: float | FloatArray,
+    *,
+    strict: bool = True,
 ) -> FloatArray:
     """Solve for the yield that reproduces each clean price.
 
@@ -182,6 +186,10 @@ def yield_from_price(
     keeps a bracket [lo, hi] around it, and any Newton step that would leave the
     bracket is replaced by bisection. That guarantees convergence while keeping
     Newton's fast convergence near the root.
+
+    With ``strict=False``, prices implying a yield outside the solver bracket give
+    ``NaN`` for that row instead of failing the whole batch. The caller can then
+    quarantine those rows (one bad trade must not block 20,000 good ones).
     """
     clean = _as_float_array(book, "clean_price", clean_price)
     if (clean <= 0).any():
@@ -193,17 +201,20 @@ def yield_from_price(
     hi = np.full(book.size, YIELD_UPPER)
     out_of_range = (target > k.dirty(lo)) | (target < k.dirty(hi))
     if out_of_range.any():
-        ids = [book.bond_ids[i] for i in np.flatnonzero(out_of_range)[:5]]
-        raise PricingError(
-            f"price implies a yield outside [{YIELD_LOWER:.0%}, {YIELD_UPPER:.0%}] for {ids}"
-        )
+        if strict:
+            ids = [book.bond_ids[i] for i in np.flatnonzero(out_of_range)[:5]]
+            raise PricingError(
+                f"price implies a yield outside [{YIELD_LOWER:.0%}, {YIELD_UPPER:.0%}] for {ids}"
+            )
+        # Swap in a solvable dummy target so the batch converges; reported as NaN below.
+        target = np.where(out_of_range, k.dirty(np.full(book.size, 0.05)), target)
 
     y = np.clip(book.coupon_rate.copy(), lo, hi)  # coupon rate: a good first guess
     for _ in range(MAX_ITERATIONS):
         p, dp, _ = k.dirty_and_derivatives(y)
         err = p - target
         if (np.abs(err) <= PRICE_TOLERANCE).all():
-            return y
+            return np.where(out_of_range, np.nan, y)
         # Price falls as yield rises: if p > target the root lies above y.
         lo = np.where(err > 0, y, lo)
         hi = np.where(err < 0, y, hi)

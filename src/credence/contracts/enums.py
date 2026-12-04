@@ -59,3 +59,15 @@ class Frequency(IntEnum):
     SEMIANNUAL = 2
     QUARTERLY = 4
     MONTHLY = 12
+
+
+class Scenario(StrEnum):
+    """Synthetic market regime (see ``credence.market_sim.scenarios``)."""
+
+    CALM = "calm"
+    RATE_SHOCK = "rate_shock"
+    """RBI-style policy surprise: G-sec curve +200 bp, credit spreads +25 bp."""
+    CREDIT_EVENT = "credit_event"
+    """IL&FS-style sector blow-up: NBFC/HFC spreads +200 bp, downgrades, trading dries up."""
+    LIQUIDITY_DROUGHT = "liquidity_drought"
+    """Market-wide: 75% fewer trades, noisier prints, higher liquidity premia."""

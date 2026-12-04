@@ -11,8 +11,8 @@ from datetime import date, timedelta
 
 from hypothesis import strategies as st
 
-from bondval.contracts import Bond, DayCount, Frequency, Rating
-from bondval.pricing import build_schedule
+from credence.contracts import Bond, DayCount, Frequency, Rating
+from credence.pricing import build_schedule
 
 
 @st.composite

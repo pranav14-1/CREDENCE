@@ -13,15 +13,15 @@ from __future__ import annotations
 from datetime import date
 from functools import lru_cache
 
-from bondval.contracts.schemas import Bond
-from bondval.pricing.book import FACE, BondBook
-from bondval.pricing.engine import (
+from credence.contracts.schemas import Bond
+from credence.pricing.book import FACE, BondBook
+from credence.pricing.engine import (
     PriceAnalytics,
     accrued_interest,
     price_from_yield,
     yield_from_price,
 )
-from bondval.pricing.schedule import CouponSchedule, build_schedule
+from credence.pricing.schedule import CouponSchedule, build_schedule
 
 
 @lru_cache(maxsize=4_096)

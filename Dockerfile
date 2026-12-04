@@ -3,7 +3,10 @@
 # installed strictly from uv.lock (--frozen: fail rather than re-resolve).
 
 ARG PYTHON_IMAGE=python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
-ARG LIBGOMP_VERSION=14.2.0-19
+# libgomp (the OpenMP runtime LightGBM needs) is fetched as one pinned .deb and verified
+# by SHA-256. That matches Debian's signed index, and skips the 10 MB `apt-get update`.
+ARG LIBGOMP_DEB=https://deb.debian.org/debian/pool/main/g/gcc-14/libgomp1_14.2.0-19_amd64.deb
+ARG LIBGOMP_SHA256=72b7a1a33c48f3195efeb044111b34ae684b1e640bb6495c832443b798601cd5
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.11.6@sha256:b1e699368d24c57cda93c338a57a8c5a119009ba809305cc8e86986d4a006754
 
 FROM ${UV_IMAGE} AS uv
@@ -17,19 +20,21 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PYTHON=/usr/local/bin/python3.12
 WORKDIR /app
 
-# Dependencies first, in their own layer, so code edits don't reinstall them.
-COPY pyproject.toml uv.lock README.md ./
+# Dependencies first, from the lockfile alone, so code or docs edits never reinstall them.
+COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
+COPY README.md ./
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
 # ---------------------------------------------------------------- runtime ---
 FROM ${PYTHON_IMAGE} AS runtime
-ARG LIBGOMP_VERSION
-# libgomp: OpenMP runtime that LightGBM needs.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends libgomp1=${LIBGOMP_VERSION} \
- && rm -rf /var/lib/apt/lists/* \
+ARG LIBGOMP_DEB
+ARG LIBGOMP_SHA256
+ADD ${LIBGOMP_DEB} /tmp/libgomp.deb
+RUN echo "${LIBGOMP_SHA256}  /tmp/libgomp.deb" | sha256sum -c - \
+ && dpkg -i /tmp/libgomp.deb \
+ && rm /tmp/libgomp.deb \
  && useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
@@ -38,15 +43,17 @@ ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 USER app
-ENTRYPOINT ["bondval"]
+ENTRYPOINT ["credence"]
 CMD ["run", "--out", "/app/out"]
 
 # ------------------------------------------------------------------- test ---
 FROM builder AS test
-ARG LIBGOMP_VERSION
-RUN apt-get update \
- && apt-get install -y --no-install-recommends libgomp1=${LIBGOMP_VERSION} \
- && rm -rf /var/lib/apt/lists/*
+ARG LIBGOMP_DEB
+ARG LIBGOMP_SHA256
+ADD ${LIBGOMP_DEB} /tmp/libgomp.deb
+RUN echo "${LIBGOMP_SHA256}  /tmp/libgomp.deb" | sha256sum -c - \
+ && dpkg -i /tmp/libgomp.deb \
+ && rm /tmp/libgomp.deb
 RUN uv sync --frozen
 COPY tests ./tests
 ENV PATH="/app/.venv/bin:${PATH}" PYTHONHASHSEED=0 HYPOTHESIS_PROFILE=ci

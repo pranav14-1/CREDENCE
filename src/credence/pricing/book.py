@@ -19,9 +19,9 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from bondval.contracts.schemas import Bond
-from bondval.pricing.daycount import convention_code, year_fraction
-from bondval.pricing.schedule import build_schedule
+from credence.contracts.schemas import Bond
+from credence.pricing.daycount import convention_code, year_fraction
+from credence.pricing.schedule import build_schedule
 
 FACE = 100.0
 """All prices and amounts are per 100 of face value (market quoting convention)."""
@@ -46,6 +46,16 @@ class BondBook:
     @property
     def size(self) -> int:
         return len(self.bond_ids)
+
+    def take(self, rows: NDArray[np.intp]) -> BondBook:
+        """Sub-book with the given rows, repeats allowed (e.g. one row per trade).
+
+        Pure array indexing, so no schedules are rebuilt.
+        """
+        return BondBook(
+            bond_ids=tuple(self.bond_ids[i] for i in rows),
+            **{name: getattr(self, name)[rows] for name in _ARRAY_FIELDS},
+        )
 
     @classmethod
     def from_bonds(cls, bonds: Sequence[Bond]) -> BondBook:
@@ -89,3 +99,6 @@ class BondBook:
             coupon_amount=FACE * rate[:, None] * coupon_yf,
             valid=valid,
         )
+
+
+_ARRAY_FIELDS = tuple(name for name in BondBook.__dataclass_fields__ if name != "bond_ids")

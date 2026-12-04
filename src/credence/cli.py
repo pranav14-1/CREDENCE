@@ -1,0 +1,191 @@
+"""Command-line interface: ``credence <command>``.
+
+credence run       full pipeline (synthetic market, or --data DIR for real data)
+credence simulate  write a synthetic dataset in the published format
+credence template  write blank input templates and a column guide
+credence validate  check a dataset and explain every problem, without valuing
+credence version   print the version
+"""
+
+from __future__ import annotations
+
+import platform
+import time
+from importlib.metadata import version
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from credence import __version__
+from credence.config import RunConfig
+from credence.contracts.enums import Scenario
+from credence.data import write_templates
+from credence.errors import CredenceError
+from credence.market_sim import SimConfig, simulate
+from credence.pipeline import PipelineResult, StageLog, StageRecord, run_pipeline, write_manifest
+
+app = typer.Typer(
+    name="credence",
+    help="CREDENCE: illiquid bond valuation with calibrated uncertainty.",
+    no_args_is_help=True,
+    add_completion=False,
+    pretty_exceptions_enable=False,
+)
+console = Console(highlight=False)
+
+_TRACKED_PACKAGES = ("numpy", "scipy", "polars", "lightgbm", "pydantic")
+
+SeedOpt = Annotated[int, typer.Option(min=0, help="Master random seed.")]
+ScenarioOpt = Annotated[Scenario, typer.Option(help="Synthetic market regime.")]
+
+
+def build_manifest(cfg: RunConfig) -> dict[str, object]:
+    """Everything needed to reproduce a run: code version, libraries, config."""
+    return {
+        "credence_version": __version__,
+        "python": platform.python_version(),
+        "packages": {pkg: version(pkg) for pkg in _TRACKED_PACKAGES},
+        "config": cfg.model_dump(mode="json"),
+    }
+
+
+def _print_stage(rec: StageRecord) -> None:
+    console.print(f" [green]✔[/] {rec.name:<18} [cyan]{rec.seconds:5.2f}s[/]  [dim]{rec.detail}[/]")
+
+
+def _fail(err: Exception) -> typer.Exit:
+    console.print(f"[bold red]✘ {type(err).__name__}:[/] {err}")
+    return typer.Exit(code=1)
+
+
+def _quality_table(result: PipelineResult) -> Table:
+    q = result.quality
+    table = Table(title="Data quality", title_justify="left", box=None, pad_edge=False)
+    for col in ("table", "read", "accepted", "rejected"):
+        table.add_column(col, justify="left" if col == "table" else "right")
+    for name, n in q.read.items():
+        rej = q.rejected(name)
+        table.add_row(name, f"{n:,}", f"{q.accepted(name):,}", f"[red]{rej:,}[/]" if rej else "0")
+    return table
+
+
+def _print_quality_details(result: PipelineResult) -> None:
+    summary = result.quality.summary()
+    reasons = summary["top_rejection_reasons"]
+    assert isinstance(reasons, list)
+    for r in reasons[:5]:
+        console.print(f"   [red]•[/] {r['table']}: {r['reason']} ×{r['count']}")
+    for w in result.quality.warnings:
+        console.print(f"   [yellow]![/] {w}")
+
+
+@app.command()
+def run(
+    seed: SeedOpt = 42,
+    out: Annotated[Path, typer.Option(help="Output directory.")] = Path("out"),
+    data: Annotated[
+        Path | None,
+        typer.Option(help="Folder with bonds/trades/gsec_curve files. Omit to simulate."),
+    ] = None,
+    scenario: ScenarioOpt = Scenario.CREDIT_EVENT,
+    min_lot_cr: Annotated[
+        float, typer.Option(min=0.0, help="Minimum marketable lot, ₹ crore (AMFI waterfall).")
+    ] = 5.0,
+) -> None:
+    """Run the full pipeline end to end and write results to OUT."""
+    started = time.perf_counter()
+    try:
+        cfg = RunConfig(
+            seed=seed,
+            output_dir=out,
+            data_dir=data,
+            scenario=scenario,
+            min_marketable_lot_cr=min_lot_cr,
+        )
+        console.print(
+            f"[bold]CREDENCE {__version__}[/] · seed {seed} · "
+            + (f"data: {data}" if data else f"data: synthetic ({scenario.value})")
+        )
+        console.rule(style="dim")
+        result = run_pipeline(cfg, StageLog(on_done=_print_stage))
+    except CredenceError as e:
+        raise _fail(e) from e
+
+    console.rule(style="dim")
+    console.print(_quality_table(result))
+    _print_quality_details(result)
+    elapsed = time.perf_counter() - started
+    manifest = build_manifest(cfg) | {
+        "data_source": result.data_source,
+        "stages": [
+            {"name": r.name, "seconds": round(r.seconds, 3), "detail": r.detail}
+            for r in result.stages
+        ],
+        "elapsed_seconds": round(elapsed, 3),
+    }
+    write_manifest(cfg.output_dir / "run_manifest.json", manifest)
+    console.rule(style="dim")
+    console.print(f" Outputs → [bold]{cfg.output_dir}/[/]   Total [cyan]{elapsed:.1f}s[/]")
+
+
+@app.command(name="simulate")
+def simulate_cmd(
+    out: Annotated[Path, typer.Argument(help="Folder to write the dataset into.")],
+    seed: SeedOpt = 42,
+    scenario: ScenarioOpt = Scenario.CREDIT_EVENT,
+    issuers: Annotated[int, typer.Option(min=5, help="Number of issuers.")] = 250,
+    days: Annotated[int, typer.Option(min=30, help="Business days to simulate.")] = 500,
+) -> None:
+    """Write a synthetic dataset (same format as real data) plus hidden truth."""
+    market = simulate(SimConfig(seed=seed, scenario=scenario, n_issuers=issuers, n_days=days))
+    market.write(out)
+    m = market.meta
+    console.print(
+        f"[green]✔[/] {m['n_bonds']:,} bonds · {m['n_trades']:,} trades · scenario "
+        f"{m['scenario']} (shock {m['shock_date']}) → [bold]{out}/[/]"
+    )
+    console.print("  [dim]truth.parquet holds the noise-free spreads: for evaluation only.[/]")
+
+
+@app.command()
+def template(
+    out: Annotated[Path, typer.Argument(help="Folder to write the templates into.")],
+) -> None:
+    """Write blank input templates, a column guide and an example mapping.json."""
+    for p in write_templates(out):
+        console.print(f"[green]✔[/] {p}")
+    console.print(f"  Fill them in, then: [bold]credence validate --data {out}[/]")
+
+
+@app.command()
+def validate(
+    data: Annotated[Path, typer.Option(help="Folder with bonds/trades/gsec_curve files.")],
+    out: Annotated[Path, typer.Option(help="Where to write the quality report.")] = Path(
+        "out/validation"
+    ),
+) -> None:
+    """Check a dataset end to end (schema, cross-references, pricing) without valuing."""
+    try:
+        result = run_pipeline(
+            RunConfig(data_dir=data, output_dir=out), StageLog(on_done=_print_stage)
+        )
+    except CredenceError as e:
+        raise _fail(e) from e
+    console.print(_quality_table(result))
+    _print_quality_details(result)
+    rejected = len(result.quality.rejections)
+    verdict = "[green]✔ ready[/]" if not rejected else f"[yellow]! {rejected} row(s) set aside[/]"
+    console.print(f" {verdict} · details: {out}/data_quality.json, {out}/rejected_rows.csv")
+
+
+@app.command(name="version")
+def show_version() -> None:
+    """Print the engine version."""
+    console.print(__version__)
+
+
+if __name__ == "__main__":
+    app()

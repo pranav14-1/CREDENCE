@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 from datetime import date
+from pathlib import Path
 
 import pytest
 from hypothesis import HealthCheck, settings
 
-from bondval.contracts import Bond, DayCount, Frequency, Rating
+from credence.contracts import Bond, DayCount, Frequency, Rating
+from credence.market_sim import SimConfig, SyntheticMarket, simulate
 
 # "ci" runs more examples; "dev" stays fast for local iteration.
 settings.register_profile("dev", max_examples=100, deadline=None)
@@ -33,3 +35,18 @@ def sample_bond() -> Bond:
         day_count=DayCount.ACT_ACT_ICMA,
         issue_size_cr=500.0,
     )
+
+
+@pytest.fixture(scope="session")
+def small_market() -> SyntheticMarket:
+    """A small but complete synthetic market (credit event), shared across tests."""
+    return simulate(SimConfig(seed=7, n_issuers=60, n_days=160))
+
+
+@pytest.fixture(scope="session")
+def small_market_dir(
+    small_market: SyntheticMarket, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    d = tmp_path_factory.mktemp("market")
+    small_market.write(d)
+    return d

@@ -7,9 +7,9 @@ from datetime import date
 import numpy as np
 import pytest
 
-from bondval.contracts import Bond, DayCount, Frequency
-from bondval.errors import PricingError
-from bondval.pricing import (
+from credence.contracts import Bond, DayCount, Frequency
+from credence.errors import PricingError
+from credence.pricing import (
     BondBook,
     accrued_interest,
     bond_yield,
