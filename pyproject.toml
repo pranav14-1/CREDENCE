@@ -59,7 +59,7 @@ select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "NPY", "PT"]
 # Domain exception names (InsufficientEvidence, ContractViolation) read better without "Error".
 ignore = ["N818"]
 # Math notation in docstrings and comments is intentional.
-allowed-confusables = ["−", "×", "·"]
+allowed-confusables = ["−", "×", "·", "α", "γ", "σ"]
 
 [tool.mypy]
 python_version = "3.12"

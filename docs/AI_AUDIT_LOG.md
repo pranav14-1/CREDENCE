@@ -29,3 +29,15 @@
 - **How it surfaced:** the end-to-end reproducibility test (same seed → byte-identical outputs) failed: predictions differed by ~1e-13 bp between two runs. An in-process determinism test had passed, so it only showed up across processes.
 - **Diagnosis:** the parallel group-by sums each group in a thread-dependent order, so the last bits of the mean vary. Each difference is tiny, but it breaks bit-for-bit reproducibility, an audit requirement for valuations.
 - **Fix:** sequential sums with `np.bincount`. Verified identical hashes across 3 fresh processes, and outputs byte-identical again.
+
+## 6. An evaluation that could not see the thing it was testing (Phase 4)
+- **What the AI generated:** a first comparison of range methods scored on the fixed test window (the last 30% of dates).
+- **How it surfaced:** the scenario's shock sits at 60% of the horizon, so the whole test window was *after* the shock. All methods looked similar, and "adapts after shocks" was not being tested at all.
+- **Diagnosis:** a design flaw in the evaluation, not the method. A claim about shocks needs a scoring window that contains one.
+- **Fix:** score the whole online period (every forecast is causal, so this is still out of sample) and add a "worst calendar month" coverage metric that needs no known shock date, so it also works on real data. Result: in the first 30 days after the shock the adaptive ranges held 89%, against 83% for a static calibration and 81% for normal-curve ranges.
+
+## 7. Silent edge cases found by deliberately starving the pipeline (Phase 4)
+- **What the AI generated:** an online conformal loop and a valuation table that worked on every normal market.
+- **How it surfaced:** an edge-case run with no marketable trades at all (`--min-lot-cr 100000`) crashed with a length mismatch, and a review of the unpriced-bond path showed such a bond would have been labelled `OK`.
+- **Diagnosis:** the empty case built one more "day end" than "day start". `zip(..., strict=True)` turned what would have been silent mispairing into a loud error. Separately, "no price" was not treated as a reason for review.
+- **Fix:** explicit empty-input path (cold start → wide fallback ranges, every bond flagged REVIEW with the reason), and "no G-sec curve within staleness limit" added as a review reason. Regression tests cover both. A mutation check (deliberately breaking the same-day rule) confirmed the causality test fails when it should.

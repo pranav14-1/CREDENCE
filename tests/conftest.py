@@ -6,11 +6,19 @@ import os
 from datetime import date
 from pathlib import Path
 
+import polars as pl
 import pytest
 from hypothesis import HealthCheck, settings
 
 from credence.contracts import Bond, DayCount, Frequency, Rating
+from credence.curve import CurveSet
+from credence.data import load_dataset
 from credence.market_sim import SimConfig, SyntheticMarket, simulate
+from credence.models import BondFrame, ModelRun, run_models
+from credence.observations import build_observations
+from credence.pricing import BondBook
+
+World = tuple[pl.DataFrame, BondFrame, BondBook, CurveSet]
 
 # "ci" runs more examples; "dev" stays fast for local iteration.
 settings.register_profile("dev", max_examples=100, deadline=None)
@@ -50,3 +58,19 @@ def small_market_dir(
     d = tmp_path_factory.mktemp("market")
     small_market.write(d)
     return d
+
+
+@pytest.fixture(scope="session")
+def world(small_market_dir: Path) -> World:
+    """The small market, loaded and turned into observed spreads (shared by model tests)."""
+    ds, rep = load_dataset(small_market_dir)
+    curves = CurveSet.fit(ds.curve)
+    book = BondBook.from_bonds(ds.bonds)
+    obs = build_observations(ds.bonds, book, ds.trades, curves, rep)
+    return obs, BondFrame.from_bonds(ds.bonds), book, curves
+
+
+@pytest.fixture(scope="session")
+def model_run(world: World) -> ModelRun:
+    obs, bf, book, curves = world
+    return run_models(obs, bf, book, curves)

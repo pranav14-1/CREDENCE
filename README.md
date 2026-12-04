@@ -7,8 +7,9 @@
 Most Indian corporate bonds go weeks or months without a trade, yet they still have to be valued
 every day for portfolios, fund NAVs and client quotes. CREDENCE estimates a fair price for each
 bond from the evidence that does exist: the government yield curve, the bond's own past trades,
-and how similar bonds have moved since. Every price comes with a range ("90% sure it's between
-₹97.10 and ₹99.60") that is tested to be right as often as it claims.
+and how similar bonds have moved since. Every price comes with a range ("90% sure a trade today
+would print between ₹97.10 and ₹99.60") that is tested to be right as often as it claims, including
+through market shocks.
 
 ---
 
@@ -19,12 +20,14 @@ and how similar bonds have moved since. Every price comes with a range ("90% sur
 | **Pricing accuracy** | Matches QuantLib, the industry-standard library, on **20,000 random bonds** to ~10 decimal places |
 | **Pricing speed** | **~64,000 bonds/sec** (price + risk), **28× faster** than one-at-a-time pricing |
 | **Valuation accuracy** | On unseen later trades, **35% more accurate** than carrying the last trade forward and **59% more** than matrix pricing (19.7 vs 30.3 vs 47.6 bp) |
+| **Honest ranges** | Promised 80 / 90 / 95% → delivered **80.9 / 90.0 / 95.0%** on unseen trades. The model's own normal-curve ranges managed only 73 / 81 / 87% |
+| **Ranges hold in stress** | 90% range delivered **89.4–90.9% in all 12 markets**; worst single month 84–88%, vs as low as 63% for normal-curve ranges in a liquidity drought |
 | **Robust out of sample** | Beats both baselines in **12 of 12** markets (4 stress scenarios × 3 seeds): **32–52% lower error** than the better of the two |
-| **End-to-end run** | 674 bonds and 6,575 trades, including model tuning, in **~10 seconds**; `make run` ≈ 13 s with a warm image |
+| **End-to-end run** | 674 bonds and 6,575 trades, including model tuning and calibration, in **~11 seconds**; `make run` ≈ 20 s with a warm image |
 | **Spread recovery** | Average error vs. ground truth **−0.4 bp**: no bias. Typical gap ~6 bp, which is the trade noise itself |
 | **G-sec curve fit** | **0.7 bp** average error across 492 trading days |
 | **Bad-data handling** | 31 planted errors in a messy file: **all 31 caught and explained**, 6,550 good rows still processed |
-| **Test suite** | **144 automated tests** (unit, property-based, QuantLib parity, end-to-end), passing locally and in Docker |
+| **Test suite** | **162 automated tests** (unit, property-based, QuantLib parity, end-to-end), passing locally and in Docker |
 | **Reproducibility** | Every dependency pinned and hash-locked. Same seed → byte-identical outputs, models included |
 
 ---
@@ -35,7 +38,7 @@ and how similar bonds have moved since. Every price comes with a range ("90% sur
 make run        # builds the pinned Docker image and runs the full pipeline → ./out
 ```
 
-Needs only Docker and Make. The pipeline itself runs in about 10 seconds. A first-time build
+Needs only Docker and Make. The pipeline itself runs in about 11 seconds. A first-time build
 mostly downloads about 110 MB of pinned Python libraries (around a minute on a normal
 connection); later builds reuse them and take seconds.
 
@@ -69,8 +72,15 @@ connection); later builds reuse them and take seconds.
      goes without trading, the wider its uncertainty grows, up to a cap.
    - **An ML correction** (LightGBM) is used only if it beats the filter by at least 2% on held-out
      data; otherwise it is switched off automatically.
-5. **Honest range.** Conformal prediction sizes each range so a 90% range really contains the
-   true price about 90% of the time, and adapts after market shocks. *(in progress)*
+5. **Honest range.** Each range is sized from the model's own recent mistakes (conformal
+   prediction), so a 90% range really catches about 90% of the next trades:
+   - **Per evidence type.** A bond that traded yesterday gets a tighter range than one valued from
+     its sector alone; each group is calibrated separately.
+   - **Shock-adaptive.** After a run of misses the ranges widen within days, then narrow again
+     once markets calm (adaptive conformal inference).
+   - **Knows its limits.** A bond unlike anything seen in training (rating or maturity outside the
+     traded range, thin sector, no recent trades nearby) gets a wider range and is marked
+     **REVIEW** for a human, the valuation-committee route.
 
 An exact pricing engine turns the spread back into a ₹ price.
 
@@ -80,6 +90,7 @@ An exact pricing engine turns the spread back into a ₹ price.
 
 | Area | Before | After | How |
 |---|---|---|---|
+| **Range reliability** | Model's own normal-curve 90% range: 81% hit rate (73% in the worst month) | **90.0%** (86% worst month) | Online conformal calibration per evidence group, with adaptive α after shocks |
 | **Accuracy on unseen trades** | Last trade carried forward: 30.3 bp | **19.7 bp** | Kalman filter with sector, issuer and bond layers; adding the issuer layer alone cut error 20.6 → 19.6 bp |
 | **Outlier detection** | 18% precision; flagged *genuine* crash trades | **81% precision**, recall 19% → **45%** | Compare each trade with its own bond's nearby trades, not a broad rating group |
 | **Pricing throughput** | ~2,300 bonds/sec (one at a time) | **~64,000 bonds/sec** | Term sheets compiled once into arrays; all bonds priced in one pass |
@@ -91,6 +102,18 @@ An exact pricing engine turns the spread back into a ₹ price.
 
 The outlier fix matters most: the first version would have taught the model to *ignore* a credit
 crash. The diagnosis is recorded in [docs/AI_AUDIT_LOG.md](docs/AI_AUDIT_LOG.md).
+
+---
+
+## What you get
+
+| File | For | Contents |
+|---|---|---|
+| `valuations.csv` | Portfolio / risk teams | One row per bond: price, 80/90/95% price ranges, yield, spread, evidence (traded / issuer / sector / matrix), status OK or REVIEW with the reason |
+| `run_manifest.json` | Audit | Versions, config, stage timings, accuracy and range-check results |
+| `data_quality.json`, `rejected_rows.csv` | Data owners | Every rejected row with its reason |
+| `range_backtest.parquet` | Model validation | Every past forecast, its range and whether the trade landed inside |
+| `predictions.parquet`, `valuations.parquet` | Analysts | Full model detail, including the uncertainty breakdown (market / issuer / bond / trade noise) |
 
 ---
 
@@ -141,6 +164,8 @@ docker run --rm -v "$PWD/mydata:/data" -v "$PWD/out:/app/out" credence:latest ru
   - Valuation: bond's own trades → issuer → sector → matrix model. Too little data → the model step is
     skipped with a stated reason, and the data checks still complete.
   - ML correction: kept only if it proves itself on held-out data.
+  - Ranges: per-group calibration → pooled calibration → conservative wide range + **REVIEW** flag.
+    A bond with no fresh G-sec curve gets no price at all, only a REVIEW row with the reason.
 - **Honest about uncertainty.** Trades with too few neighbours to judge are marked
   `insufficient` rather than guessed at.
 
@@ -167,6 +192,7 @@ src/credence/
 ├── market_sim/    synthetic market and stress scenarios
 ├── observations.py  trades → credit spreads, lot and outlier flags
 ├── models/        peer (matrix) model, Kalman filter, gated LightGBM, valuations
+├── uncertainty/   online conformal ranges, out-of-distribution guard
 ├── pipeline.py    timed end-to-end stages
 └── cli.py         credence run | simulate | template | validate
 tests/             unit · property-based · QuantLib parity · end-to-end
@@ -181,7 +207,7 @@ docs/              AI audit log
 | 1 | Pricing engine, verified against QuantLib | ✅ |
 | 2 | Data layer, market simulator, G-sec curve, spreads | ✅ |
 | 3 | Spread models: similar bonds, Kalman filter, gated LightGBM | ✅ |
-| 4 | Calibrated ranges: conformal, per-segment, shock-adaptive | ⏳ |
+| 4 | Calibrated ranges: conformal, per-segment, shock-adaptive | ✅ |
 | 5 | Evaluation vs. baselines + HTML report | ⏳ |
 
 ---

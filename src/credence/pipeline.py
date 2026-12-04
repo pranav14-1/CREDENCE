@@ -1,4 +1,4 @@
-"""End-to-end pipeline: data → validation → G-sec curves → observed spreads → spread models.
+"""End-to-end pipeline: data → validation → G-sec curves → spreads → models → calibrated ranges.
 
 Each stage is timed and summarized. Timings go into ``run_manifest.json`` and the
 terminal, so it is always visible where the time goes.
@@ -23,6 +23,8 @@ from credence.market_sim import SimConfig, simulate
 from credence.models import BondFrame, ModelRun, run_models
 from credence.observations import ObservationConfig, build_observations
 from credence.pricing import BondBook
+from credence.uncertainty import Calibration, calibrate
+from credence.uncertainty.ranges import valuation_table
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +63,7 @@ class PipelineResult:
     models: ModelRun | None = None
     models_skipped: str | None = None
     """Why the model stage did not run (e.g. too few trades), if it did not."""
+    calibration: Calibration | None = None
 
 
 def run_pipeline(
@@ -128,9 +131,10 @@ def run_pipeline(
     models: ModelRun | None = None
     skipped: str | None = None
     if with_models:
+        bf = BondFrame.from_bonds(dataset.bonds)
         with log.stage("Spread models") as d:
             try:
-                models = run_models(obs, BondFrame.from_bonds(dataset.bonds), book, curves)
+                models = run_models(obs, bf, book, curves)
             except InsufficientEvidence as e:
                 skipped = str(e)
                 d.append(f"skipped: {e}")
@@ -144,16 +148,29 @@ def run_pipeline(
                 d.append(f"GBM correction {'on' if gate.enabled else 'off'}")
                 d.append(f"{models.valuations.height:,} bonds valued")
 
+    calib: Calibration | None = None
+    if models is not None:
+        with log.stage("Calibrate ranges") as d:
+            calib = calibrate(models, obs, bf, book, cfg.confidence_levels)
+            test = calib.metrics.get("test")
+            if isinstance(test, dict) and "coverage_90" in test:
+                d.append(f"90% range held {test['coverage_90']:.1%} of unseen trades")
+            d.append(f"{calib.metrics['n_valued']:,} valuations")
+            d.append(f"{calib.metrics['n_abstained']} flagged for review")
+
     quality.write(out)
     diag.write_csv(out / "curve_fit.csv")
     if obs.height:
         obs.write_parquet(out / "observations.parquet")
     if models is not None:
         models.predictions.write_parquet(out / "predictions.parquet")
-        models.valuations.write_parquet(out / "valuations.parquet")
         models.tuning.write_csv(out / "model_tuning.csv")
+    if calib is not None:
+        calib.valuations.write_parquet(out / "valuations.parquet")
+        valuation_table(calib, dataset.bonds).write_csv(out / "valuations.csv")
+        calib.backtest.write_parquet(out / "range_backtest.parquet")
     return PipelineResult(
-        dataset, quality, curves, obs, tuple(log.records), source, models, skipped
+        dataset, quality, curves, obs, tuple(log.records), source, models, skipped, calib
     )
 
 

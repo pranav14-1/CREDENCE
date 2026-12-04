@@ -26,14 +26,19 @@ def test_run_synthetic_end_to_end(tmp_path: Path) -> None:
     assert manifest["config"]["seed"] == 7
     assert [s["name"] for s in manifest["stages"]] == [
         "Simulate market", "Load & validate", "Fit G-sec curves", "Observed spreads",
-        "Spread models",
+        "Spread models", "Calibrate ranges",
     ]  # fmt: skip
     for f in ("observations.parquet", "curve_fit.csv", "data_quality.json", "rejected_rows.csv",
-              "predictions.parquet", "valuations.parquet", "model_tuning.csv"):  # fmt: skip
+              "predictions.parquet", "valuations.parquet", "model_tuning.csv",
+              "valuations.csv", "range_backtest.parquet"):  # fmt: skip
         assert (tmp_path / f).exists(), f
     m = manifest["models"]["test_metrics"]
     assert m["mae_model"] < m["mae_last_trade"]
     assert "Test accuracy" in result.stdout
+    assert "Range check" in result.stdout
+    ranges = manifest["ranges"]
+    assert ranges["n_valued"] > 0
+    assert abs(ranges["online"]["coverage_90"] - 0.9) < 0.06
 
 
 def test_run_is_reproducible(tmp_path: Path) -> None:
@@ -42,7 +47,8 @@ def test_run_is_reproducible(tmp_path: Path) -> None:
             runner.invoke(app, ["run", "--seed", "11", "--out", str(tmp_path / name)]).exit_code
             == 0
         )
-    for f in ("observations.parquet", "predictions.parquet", "valuations.parquet"):
+    for f in ("observations.parquet", "predictions.parquet", "valuations.parquet",
+              "valuations.csv", "range_backtest.parquet"):  # fmt: skip
         assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes(), f
 
 

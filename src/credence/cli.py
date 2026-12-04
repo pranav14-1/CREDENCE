@@ -14,7 +14,7 @@ import time
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
@@ -27,6 +27,7 @@ from credence.data import write_templates
 from credence.errors import CredenceError
 from credence.market_sim import SimConfig, simulate
 from credence.pipeline import PipelineResult, StageLog, StageRecord, run_pipeline, write_manifest
+from credence.uncertainty.ranges import level_tag
 
 app = typer.Typer(
     name="credence",
@@ -114,6 +115,42 @@ def _print_models(result: PipelineResult) -> None:
     )
 
 
+def _print_ranges(result: PipelineResult) -> None:
+    cal = result.calibration
+    if cal is None:
+        return
+    n_review = cal.metrics["n_abstained"]
+    test = cal.metrics.get("test")
+    if isinstance(test, dict):
+        _print_coverage(cal.levels, test)
+    if n_review:
+        console.print(
+            f"   [yellow]![/] {n_review} bond(s) flagged for manual review: see valuations.csv"
+        )
+
+
+def _print_coverage(levels: tuple[float, ...], test: dict[str, Any]) -> None:
+    table = Table(
+        title=f"Range check · {test['n']:,} unseen trades (promised vs delivered)",
+        title_justify="left",
+        box=None,
+        pad_edge=False,
+    )
+    for col in ("range", "promised", "CREDENCE", "model's own normal range"):
+        table.add_column(col, justify="left" if col == "range" else "right")
+    for lvl in levels:
+        t = level_tag(lvl)
+        got, gauss = test[f"coverage_{t}"], test[f"gaussian_coverage_{t}"]
+        ok = "green" if abs(got - lvl) <= 0.03 else "yellow"
+        table.add_row(f"{t}%", f"{t}%", f"[{ok}]{got:.1%}[/]", f"{gauss:.1%}")
+    console.print(table)
+    if "worst_month_coverage_90" in test:
+        console.print(
+            f"   Worst month for the 90% range: {test['worst_month_coverage_90']:.0%} "
+            f"(normal range: {test['worst_month_gaussian_90']:.0%})"
+        )
+
+
 def _model_manifest(result: PipelineResult) -> dict[str, object]:
     if result.models is None:
         return {"models": {"skipped": result.models_skipped}}
@@ -125,7 +162,8 @@ def _model_manifest(result: PipelineResult) -> dict[str, object]:
             "gbm_gate": asdict(r.gate) | {"gain": r.gate.gain},
             "test_metrics": r.metrics,
             "filter": r.filter_stats,
-        }
+        },
+        "ranges": result.calibration.metrics if result.calibration is not None else None,
     }
 
 
@@ -165,6 +203,7 @@ def run(
     console.print(_quality_table(result))
     _print_quality_details(result)
     _print_models(result)
+    _print_ranges(result)
     elapsed = time.perf_counter() - started
     manifest = (
         build_manifest(cfg)

@@ -225,6 +225,16 @@ def run_models(
     pred = pred.with_columns(
         pl.Series("gbm_adj", adj),
         (pl.col("mean") + pl.Series(adj)).alias("pred_spread"),
+        pl.Series(
+            "evidence",
+            evidence_label(
+                pred["days_own"].to_numpy(),
+                pred["days_issuer"].to_numpy(),
+                pred["days_sector"].to_numpy(),
+                cfg.evidence_days,
+            ),
+            dtype=pl.String,
+        ),
     )
 
     valuations = _valuations(run, bf, book, curves, booster, periods, cfg)
@@ -241,8 +251,10 @@ def run_models(
     )
 
 
-def _evidence(days_own: IntArray, days_issuer: IntArray, days_sector: IntArray,
-              window: int) -> list[str]:  # fmt: skip
+def evidence_label(
+    days_own: IntArray, days_issuer: IntArray, days_sector: IntArray, window: int
+) -> list[str]:
+    """AMFI-waterfall label: the most specific evidence seen within ``window`` business days."""
     label = np.select(
         [days_own <= window, days_issuer <= window, days_sector <= window],
         list(EVIDENCE_LABELS[:3]),
@@ -308,7 +320,7 @@ def _valuations(
             "accrued": accrued,
             "dirty_price": dirty,
             "price_sd": clean * mdur * sd / 1e4,
-            "evidence": _evidence(
+            "evidence": evidence_label(
                 snap["days_own"].to_numpy(),
                 snap["days_issuer"].to_numpy(),
                 snap["days_sector"].to_numpy(),

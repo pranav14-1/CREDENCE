@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date
-from pathlib import Path
 
 import numpy as np
 import polars as pl
@@ -12,31 +11,14 @@ import pytest
 
 from credence.contracts import Bond, DayCount, Frequency, Rating
 from credence.curve import CurveSet
-from credence.data import load_dataset
 from credence.errors import InsufficientEvidence
 from credence.models import BondFrame, KalmanParams, ModelConfig, PeerModel, run_kalman, run_models
 from credence.models.bondframe import busday
 from credence.models.kalman import tune
-from credence.observations import build_observations
 from credence.pricing import BondBook
 
 
 # ------------------------------------------------------------- fixtures ---
-@pytest.fixture(scope="module")
-def world(small_market_dir: Path) -> tuple[pl.DataFrame, BondFrame, BondBook, CurveSet]:
-    ds, rep = load_dataset(small_market_dir)
-    curves = CurveSet.fit(ds.curve)
-    book = BondBook.from_bonds(ds.bonds)
-    obs = build_observations(ds.bonds, book, ds.trades, curves, rep)
-    return obs, BondFrame.from_bonds(ds.bonds), book, curves
-
-
-@pytest.fixture(scope="module")
-def model_run(world: tuple[pl.DataFrame, BondFrame, BondBook, CurveSet]):  # type: ignore[no-untyped-def]
-    obs, bf, book, curves = world
-    return run_models(obs, bf, book, curves)
-
-
 def _bond(bond_id: str, issuer: str, rating: Rating = Rating.AA, years: int = 5) -> Bond:
     return Bond(
         bond_id=bond_id,
