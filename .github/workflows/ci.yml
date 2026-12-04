@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.6"
+      - name: Install (exactly from lockfile)
+        run: uv sync --frozen
+      - name: Lint
+        run: |
+          uv run --frozen ruff check src tests
+          uv run --frozen ruff format --check src tests
+      - name: Type check
+        run: uv run --frozen mypy
+      - name: Tests
+        env:
+          HYPOTHESIS_PROFILE: ci
+        run: uv run --frozen pytest --cov --cov-report=term-missing
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run end to end (must finish in < 3 min)
+        run: timeout 180 make run
+      - name: Check output
+        run: test -s out/run_manifest.json

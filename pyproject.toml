@@ -1,0 +1,74 @@
+[project]
+name = "bondval"
+version = "0.1.0"
+description = "Illiquid bond valuation engine with calibrated, regime-adaptive uncertainty (Yubi Challenge, Problem 2)"
+readme = "README.md"
+authors = [
+    { name = "Pranav", email = "thakurpranav14.1@gmail.com" }
+]
+requires-python = "==3.12.*"
+# Exact pins: the build must be bit-for-bit reproducible. uv.lock additionally pins
+# every transitive dependency with hashes.
+dependencies = [
+    "lightgbm==4.7.0",
+    "numpy==2.5.5",
+    "plotly==7.2.0",
+    "polars==2.2.0",
+    "pydantic==2.14.4",
+    "scipy==1.18.1",
+    "typer==0.29.3",
+]
+
+[project.scripts]
+bondval = "bondval.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.11.6,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "hypothesis==6.170.27",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "quantlib==1.44",
+    "ruff==0.17.6",
+]
+
+# ---------------------------------------------------------------- tooling ---
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers --strict-config --import-mode=importlib"
+markers = [
+    "slow: long-running statistical / stress tests",
+    "parity: numerical parity against the QuantLib oracle",
+]
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "NPY", "PT"]
+# Domain exception names (InsufficientEvidence, ContractViolation) read better without "Error".
+ignore = ["N818"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+packages = ["bondval"]
+
+[[tool.mypy.overrides]]
+module = ["lightgbm.*", "plotly.*", "scipy.*", "QuantLib.*"]
+ignore_missing_imports = true
+
+[tool.coverage.run]
+source = ["bondval"]
+branch = true

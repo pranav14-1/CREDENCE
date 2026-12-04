@@ -1,0 +1,18 @@
+# Allowlist: send nothing to the Docker build except what the image needs.
+# A smaller build context means faster uploads to the daemon, fewer cache busts,
+# and no secrets, venvs or run outputs leaking into the image.
+*
+
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!tests/
+
+# Re-exclude junk inside the allowed folders.
+**/__pycache__
+**/*.py[oc]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.hypothesis
