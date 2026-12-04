@@ -17,3 +17,15 @@
 - **How it surfaced:** comparing the flags with the simulator's hidden truth gave 112 flagged trades but only 20 of 106 genuinely bad prints caught (18% precision). Most false flags were **real** NBFC/HFC trades after the +200 bp credit event.
 - **Diagnosis:** a rating bucket mixes sectors. When one sector reprices, its genuine trades sit far from the bucket median and look "abnormal". Downstream models would have discarded exactly the evidence of the crash, a silent and dangerous failure in a stress regime.
 - **Fix:** compare each trade with its own neighbours: same bond within ±30 days, else same issuer within ±14 days, with a MAD floor. Genuine repricing moves neighbours together, so only isolated prints stand out. Precision rose to 81% and recall from 19% to 45%. Trades with too few neighbours are marked `insufficient` instead of guessed at. A regression test now asserts that an issuer-wide repricing is **not** flagged.
+
+## 4. Look-ahead hiding inside a data-quality flag (Phase 3)
+- **What the AI generated:** the Phase 2 outlier flag (entry 3) was the natural input for the Phase 3 models: "skip trades flagged as outliers".
+- **How it surfaced:** reviewing the flag's definition before wiring it in: the neighbour window is ±30 days, so a trade is judged partly by trades that happen **after** it.
+- **Diagnosis:** using it in the models would leak the future. Backtest errors would look better than anything achievable live, exactly the kind of overfit the challenge tests for out of sample.
+- **Fix:** the flag is kept for reporting only. The models select only causal columns, and the Kalman filter does its own causal outlier gating (|z| > 4, accepted only once confirmed by a later same-direction trade). A test flips every outlier flag and asserts the model output is unchanged.
+
+## 5. Non-deterministic issuer effects (Phase 3)
+- **What the AI generated:** issuer effects computed with a Polars `group_by().mean()`.
+- **How it surfaced:** the end-to-end reproducibility test (same seed → byte-identical outputs) failed: predictions differed by ~1e-13 bp between two runs. An in-process determinism test had passed, so it only showed up across processes.
+- **Diagnosis:** the parallel group-by sums each group in a thread-dependent order, so the last bits of the mean vary. Each difference is tiny, but it breaks bit-for-bit reproducibility, an audit requirement for valuations.
+- **Fix:** sequential sums with `np.bincount`. Verified identical hashes across 3 fresh processes, and outputs byte-identical again.

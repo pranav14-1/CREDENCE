@@ -26,9 +26,14 @@ def test_run_synthetic_end_to_end(tmp_path: Path) -> None:
     assert manifest["config"]["seed"] == 7
     assert [s["name"] for s in manifest["stages"]] == [
         "Simulate market", "Load & validate", "Fit G-sec curves", "Observed spreads",
+        "Spread models",
     ]  # fmt: skip
-    for f in ("observations.parquet", "curve_fit.csv", "data_quality.json", "rejected_rows.csv"):
+    for f in ("observations.parquet", "curve_fit.csv", "data_quality.json", "rejected_rows.csv",
+              "predictions.parquet", "valuations.parquet", "model_tuning.csv"):  # fmt: skip
         assert (tmp_path / f).exists(), f
+    m = manifest["models"]["test_metrics"]
+    assert m["mae_model"] < m["mae_last_trade"]
+    assert "Test accuracy" in result.stdout
 
 
 def test_run_is_reproducible(tmp_path: Path) -> None:
@@ -37,9 +42,8 @@ def test_run_is_reproducible(tmp_path: Path) -> None:
             runner.invoke(app, ["run", "--seed", "11", "--out", str(tmp_path / name)]).exit_code
             == 0
         )
-    a = (tmp_path / "a" / "observations.parquet").read_bytes()
-    b = (tmp_path / "b" / "observations.parquet").read_bytes()
-    assert a == b
+    for f in ("observations.parquet", "predictions.parquet", "valuations.parquet"):
+        assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes(), f
 
 
 def test_real_data_path_with_own_files(small_market_dir: Path, tmp_path: Path) -> None:
@@ -57,6 +61,19 @@ def test_template_then_validate(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.stdout
     assert (tmp_path / "r" / "data_quality.json").exists()
+    assert not (tmp_path / "r" / "valuations.parquet").exists(), "validate must not value bonds"
+
+
+def test_too_little_data_skips_models_cleanly(tmp_path: Path) -> None:
+    """A handful of trades: data checks still run, the models step explains why it stopped."""
+    assert runner.invoke(app, ["template", str(tmp_path / "t")]).exit_code == 0
+    result = runner.invoke(
+        app, ["run", "--data", str(tmp_path / "t"), "--out", str(tmp_path / "o")]
+    )
+    assert result.exit_code == 0, result.stdout
+    assert "Spread models skipped" in result.stdout
+    manifest = json.loads((tmp_path / "o" / "run_manifest.json").read_text())
+    assert "at least 100" in manifest["models"]["skipped"]
 
 
 def test_simulate_command(tmp_path: Path) -> None:

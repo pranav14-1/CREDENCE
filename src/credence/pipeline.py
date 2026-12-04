@@ -1,4 +1,4 @@
-"""End-to-end pipeline: data → validation → G-sec curves → observed spreads (→ later phases).
+"""End-to-end pipeline: data → validation → G-sec curves → observed spreads → spread models.
 
 Each stage is timed and summarized. Timings go into ``run_manifest.json`` and the
 terminal, so it is always visible where the time goes.
@@ -18,7 +18,9 @@ import polars as pl
 from credence.config import RunConfig
 from credence.curve import CurveSet
 from credence.data import Dataset, QualityReport, load_dataset
+from credence.errors import InsufficientEvidence
 from credence.market_sim import SimConfig, simulate
+from credence.models import BondFrame, ModelRun, run_models
 from credence.observations import ObservationConfig, build_observations
 from credence.pricing import BondBook
 
@@ -56,9 +58,15 @@ class PipelineResult:
     observations: pl.DataFrame
     stages: tuple[StageRecord, ...]
     data_source: str
+    models: ModelRun | None = None
+    models_skipped: str | None = None
+    """Why the model stage did not run (e.g. too few trades), if it did not."""
 
 
-def run_pipeline(cfg: RunConfig, log: StageLog | None = None) -> PipelineResult:
+def run_pipeline(
+    cfg: RunConfig, log: StageLog | None = None, *, with_models: bool = True
+) -> PipelineResult:
+    """Run every stage. ``with_models=False`` stops after the data checks (``validate``)."""
     log = log or StageLog()
     out = cfg.output_dir
     out.mkdir(parents=True, exist_ok=True)
@@ -117,11 +125,36 @@ def run_pipeline(cfg: RunConfig, log: StageLog | None = None) -> PipelineResult:
                 f"{int(obs['is_outlier'].sum())} outliers flagged",
             ]
 
+    models: ModelRun | None = None
+    skipped: str | None = None
+    if with_models:
+        with log.stage("Spread models") as d:
+            try:
+                models = run_models(obs, BondFrame.from_bonds(dataset.bonds), book, curves)
+            except InsufficientEvidence as e:
+                skipped = str(e)
+                d.append(f"skipped: {e}")
+            else:
+                m, gate = models.metrics, models.gate
+                if m:
+                    d.append(
+                        f"test error {m['mae_model']:.1f} bp vs last trade "
+                        f"{m['mae_last_trade']:.1f} bp"
+                    )
+                d.append(f"GBM correction {'on' if gate.enabled else 'off'}")
+                d.append(f"{models.valuations.height:,} bonds valued")
+
     quality.write(out)
     diag.write_csv(out / "curve_fit.csv")
     if obs.height:
         obs.write_parquet(out / "observations.parquet")
-    return PipelineResult(dataset, quality, curves, obs, tuple(log.records), source)
+    if models is not None:
+        models.predictions.write_parquet(out / "predictions.parquet")
+        models.valuations.write_parquet(out / "valuations.parquet")
+        models.tuning.write_csv(out / "model_tuning.csv")
+    return PipelineResult(
+        dataset, quality, curves, obs, tuple(log.records), source, models, skipped
+    )
 
 
 def write_manifest(path: Path, manifest: dict[str, object]) -> None:

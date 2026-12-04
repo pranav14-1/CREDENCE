@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import platform
 import time
+from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated
@@ -82,6 +83,52 @@ def _print_quality_details(result: PipelineResult) -> None:
         console.print(f"   [yellow]![/] {w}")
 
 
+def _print_models(result: PipelineResult) -> None:
+    if result.models_skipped:
+        console.print(f"   [yellow]![/] Spread models skipped: {result.models_skipped}")
+        return
+    if result.models is None or not result.models.metrics:
+        return
+    m = result.models.metrics
+    table = Table(
+        title=f"Test accuracy · {int(m['n_test']):,} unseen trades",
+        title_justify="left",
+        box=None,
+        pad_edge=False,
+    )
+    table.add_column("method")
+    table.add_column("avg error", justify="right")
+    table.add_column("vs CREDENCE", justify="right")
+    best = m["mae_model"]
+    for name, key in (("CREDENCE", "mae_model"), ("Last trade carried forward", "mae_last_trade"),
+                      ("Similar bonds only (matrix)", "mae_peer")):  # fmt: skip
+        diff = "" if key == "mae_model" else f"{m[key] / best - 1:+.0%} worse"
+        style = "bold green" if key == "mae_model" else ""
+        table.add_row(f"[{style}]{name}[/]" if style else name, f"{m[key]:.1f} bp", diff)
+    console.print(table)
+    v = result.models.valuations
+    counts = dict(v.group_by("evidence").len().iter_rows())
+    console.print(
+        "   Evidence behind today's values: "
+        + " · ".join(f"{k} {counts.get(k, 0)}" for k in ("traded", "issuer", "sector", "matrix"))
+    )
+
+
+def _model_manifest(result: PipelineResult) -> dict[str, object]:
+    if result.models is None:
+        return {"models": {"skipped": result.models_skipped}}
+    r = result.models
+    return {
+        "models": {
+            "periods": {k: str(getattr(r.periods, k)) for k in r.periods.__slots__},
+            "kalman_params": asdict(r.params),
+            "gbm_gate": asdict(r.gate) | {"gain": r.gate.gain},
+            "test_metrics": r.metrics,
+            "filter": r.filter_stats,
+        }
+    }
+
+
 @app.command()
 def run(
     seed: SeedOpt = 42,
@@ -117,15 +164,20 @@ def run(
     console.rule(style="dim")
     console.print(_quality_table(result))
     _print_quality_details(result)
+    _print_models(result)
     elapsed = time.perf_counter() - started
-    manifest = build_manifest(cfg) | {
-        "data_source": result.data_source,
-        "stages": [
-            {"name": r.name, "seconds": round(r.seconds, 3), "detail": r.detail}
-            for r in result.stages
-        ],
-        "elapsed_seconds": round(elapsed, 3),
-    }
+    manifest = (
+        build_manifest(cfg)
+        | {
+            "data_source": result.data_source,
+            "stages": [
+                {"name": r.name, "seconds": round(r.seconds, 3), "detail": r.detail}
+                for r in result.stages
+            ],
+            "elapsed_seconds": round(elapsed, 3),
+        }
+        | _model_manifest(result)
+    )
     write_manifest(cfg.output_dir / "run_manifest.json", manifest)
     console.rule(style="dim")
     console.print(f" Outputs → [bold]{cfg.output_dir}/[/]   Total [cyan]{elapsed:.1f}s[/]")
@@ -170,7 +222,9 @@ def validate(
     """Check a dataset end to end (schema, cross-references, pricing) without valuing."""
     try:
         result = run_pipeline(
-            RunConfig(data_dir=data, output_dir=out), StageLog(on_done=_print_stage)
+            RunConfig(data_dir=data, output_dir=out),
+            StageLog(on_done=_print_stage),
+            with_models=False,
         )
     except CredenceError as e:
         raise _fail(e) from e

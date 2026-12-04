@@ -18,12 +18,14 @@ and how similar bonds have moved since. Every price comes with a range ("90% sur
 |---|---|
 | **Pricing accuracy** | Matches QuantLib, the industry-standard library, on **20,000 random bonds** to ~10 decimal places |
 | **Pricing speed** | **~64,000 bonds/sec** (price + risk), **28× faster** than one-at-a-time pricing |
-| **End-to-end run** | Full pipeline over 674 bonds and 6,575 trades in **~1.5 seconds** |
+| **Valuation accuracy** | On unseen later trades, **35% more accurate** than carrying the last trade forward and **59% more** than matrix pricing (19.7 vs 30.3 vs 47.6 bp) |
+| **Robust out of sample** | Beats both baselines in **12 of 12** markets (4 stress scenarios × 3 seeds): **32–52% lower error** than the better of the two |
+| **End-to-end run** | 674 bonds and 6,575 trades, including model tuning, in **~10 seconds**; `make run` ≈ 13 s with a warm image |
 | **Spread recovery** | Average error vs. ground truth **−0.4 bp**: no bias. Typical gap ~6 bp, which is the trade noise itself |
 | **G-sec curve fit** | **0.7 bp** average error across 492 trading days |
 | **Bad-data handling** | 31 planted errors in a messy file: **all 31 caught and explained**, 6,550 good rows still processed |
-| **Test suite** | **123 automated tests** (unit, property-based, QuantLib parity, end-to-end), passing locally and in Docker |
-| **Reproducibility** | Every dependency pinned and hash-locked. Same seed → byte-identical output |
+| **Test suite** | **144 automated tests** (unit, property-based, QuantLib parity, end-to-end), passing locally and in Docker |
+| **Reproducibility** | Every dependency pinned and hash-locked. Same seed → byte-identical outputs, models included |
 
 ---
 
@@ -33,7 +35,7 @@ and how similar bonds have moved since. Every price comes with a range ("90% sur
 make run        # builds the pinned Docker image and runs the full pipeline → ./out
 ```
 
-Needs only Docker and Make. The pipeline itself runs in about 2 seconds. A first-time build
+Needs only Docker and Make. The pipeline itself runs in about 10 seconds. A first-time build
 mostly downloads about 110 MB of pinned Python libraries (around a minute on a normal
 connection); later builds reuse them and take seconds.
 
@@ -59,8 +61,14 @@ connection); later builds reuse them and take seconds.
 2. **G-sec curve.** A smooth government yield curve is fitted each day. This is the risk-free baseline.
 3. **Spreads.** Each trade is converted into a **credit spread**: the extra yield over the
    government curve. Spreads are comparable across bonds and move slowly, so they are what we model.
-4. **Estimate.** Three models (similar bonds, the bond's own history, and an ML correction)
-   estimate today's spread. *(in progress)*
+4. **Estimate.** Three helpers estimate today's spread, following the AMFI valuation waterfall
+   (same bond → same issuer → same sector → matrix):
+   - **Similar bonds** (matrix pricing) gives every bond a starting point, even one that has never traded.
+   - **A Kalman filter** updates that estimate with each new trade. A trade moves its own bond most,
+     sister bonds of the same issuer next, and the rest of the sector a little. The longer a bond
+     goes without trading, the wider its uncertainty grows, up to a cap.
+   - **An ML correction** (LightGBM) is used only if it beats the filter by at least 2% on held-out
+     data; otherwise it is switched off automatically.
 5. **Honest range.** Conformal prediction sizes each range so a 90% range really contains the
    true price about 90% of the time, and adapts after market shocks. *(in progress)*
 
@@ -72,6 +80,7 @@ An exact pricing engine turns the spread back into a ₹ price.
 
 | Area | Before | After | How |
 |---|---|---|---|
+| **Accuracy on unseen trades** | Last trade carried forward: 30.3 bp | **19.7 bp** | Kalman filter with sector, issuer and bond layers; adding the issuer layer alone cut error 20.6 → 19.6 bp |
 | **Outlier detection** | 18% precision; flagged *genuine* crash trades | **81% precision**, recall 19% → **45%** | Compare each trade with its own bond's nearby trades, not a broad rating group |
 | **Pricing throughput** | ~2,300 bonds/sec (one at a time) | **~64,000 bonds/sec** | Term sheets compiled once into arrays; all bonds priced in one pass |
 | **Pricing correctness** | — | **0 mismatches in 20,000** QuantLib comparisons | Randomized parity tests across every convention, stub and month-end case |
@@ -124,11 +133,14 @@ docker run --rm -v "$PWD/mydata:/data" -v "$PWD/out:/app/out" credence:latest ru
 
 - **Never a fake number.** Impossible inputs raise a clear error instead of returning a price.
 - **Never peeks at the future.** A missing curve day falls back to the most recent earlier curve,
-  at most 5 days old, never a later one.
+  at most 5 days old, never a later one. Models learn in time order (warm-up → train → validation
+  → test), and every forecast is made before the trade it is scored on.
 - **Fallbacks at every layer.**
   - G-sec curve: NSS → Nelson-Siegel → straight-line interpolation → previous day.
   - Yield solver: Newton's method → bisection.
-  - Valuation (in progress): full model → simpler model → abstain.
+  - Valuation: bond's own trades → issuer → sector → matrix model. Too little data → the model step is
+    skipped with a stated reason, and the data checks still complete.
+  - ML correction: kept only if it proves itself on held-out data.
 - **Honest about uncertainty.** Trades with too few neighbours to judge are marked
   `insufficient` rather than guessed at.
 
@@ -154,6 +166,7 @@ src/credence/
 ├── curve/         daily G-sec curve with fallback chain
 ├── market_sim/    synthetic market and stress scenarios
 ├── observations.py  trades → credit spreads, lot and outlier flags
+├── models/        peer (matrix) model, Kalman filter, gated LightGBM, valuations
 ├── pipeline.py    timed end-to-end stages
 └── cli.py         credence run | simulate | template | validate
 tests/             unit · property-based · QuantLib parity · end-to-end
@@ -167,7 +180,7 @@ docs/              AI audit log
 | 0 | Reproducible build, Docker, CI, data contracts | ✅ |
 | 1 | Pricing engine, verified against QuantLib | ✅ |
 | 2 | Data layer, market simulator, G-sec curve, spreads | ✅ |
-| 3 | Spread models: similar bonds, Kalman filter, LightGBM | ⏳ |
+| 3 | Spread models: similar bonds, Kalman filter, gated LightGBM | ✅ |
 | 4 | Calibrated ranges: conformal, per-segment, shock-adaptive | ⏳ |
 | 5 | Evaluation vs. baselines + HTML report | ⏳ |
 
