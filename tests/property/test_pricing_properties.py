@@ -39,7 +39,13 @@ def test_price_strictly_decreases_with_yield(
     assume(abs(y1 - y2) > 1e-6)
     settle = data.draw(settle_dates(bond))
     lo, hi = sorted((y1, y2))
-    assert price_bond(bond, settle, lo).dirty[0] > price_bond(bond, settle, hi).dirty[0]
+    at_lo, at_hi = price_bond(bond, settle, lo), price_bond(bond, settle, hi)
+    if at_lo.modified_duration[0] == 0.0:
+        # Every remaining cash flow is due now in the bond's own day count (e.g. 30/360
+        # counts 30 Mar → 31 Mar as zero days), so nothing is discounted: same price at any yield.
+        assert at_lo.dirty[0] == at_hi.dirty[0]
+    else:
+        assert at_lo.dirty[0] > at_hi.dirty[0]
 
 
 @given(bond=bonds(), data=st.data(), y=yields)

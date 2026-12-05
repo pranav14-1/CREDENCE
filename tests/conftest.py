@@ -22,8 +22,14 @@ World = tuple[pl.DataFrame, BondFrame, BondBook, CurveSet]
 
 # "ci" runs more examples; "dev" stays fast for local iteration.
 settings.register_profile("dev", max_examples=100, deadline=None)
+# "dev" explores new random cases on every run; "ci" (CI and the container) is derandomized,
+# so the same commit always gives the same test result for anyone who re-runs it.
 settings.register_profile(
-    "ci", max_examples=500, deadline=None, suppress_health_check=[HealthCheck.too_slow]
+    "ci",
+    max_examples=500,
+    deadline=None,
+    derandomize=True,
+    suppress_health_check=[HealthCheck.too_slow],
 )
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dev"))
 

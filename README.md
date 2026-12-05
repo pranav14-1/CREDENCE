@@ -3,7 +3,7 @@
 **Fair prices for bonds that rarely trade, with a confidence range you can actually trust.**
 
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776ab)
-![Tests](https://img.shields.io/badge/tests-181%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-182%20passing-2ea44f)
 ![Coverage](https://img.shields.io/badge/coverage-96%25-2ea44f)
 ![Types](https://img.shields.io/badge/mypy-strict-1f5fa6)
 ![Docker](https://img.shields.io/badge/run-one%20command-2496ed)
@@ -71,20 +71,22 @@ Nothing else: no Python, no libraries. Everything runs inside a pinned container
 ### 2. Get the code and run it (one command)
 
 ```bash
-git clone https://github.com/pranav14-1/CREDENCE.git
-cd CREDENCE
+git clone https://github.com/pranav14-1/yubi-challenge-pranav.git
+cd yubi-challenge-pranav
 make run
 ```
 
 `make run` does everything end to end:
 
 1. **Builds** the Docker image from pinned, hash-checked dependencies. The first time this
-   downloads about 110 MB of libraries (around a minute); later runs reuse them.
+   downloads about 125 MB of pinned libraries; later runs reuse them.
 2. **Runs** the full pipeline on a freshly simulated market of 674 bonds and 6,575 trades
    (about 13 seconds), printing each stage and a results summary.
 3. **Writes** every result to `./out`, including the report.
 
-Total time on a first run is well under the 3-minute limit; later runs take about 10–20 seconds.
+The first run's time depends mostly on your internet speed: about 1–1.5 minutes on a typical
+50 Mbit/s connection (measured 5 minutes on a slow ~5 Mbit/s link, of which 3.5 minutes was the
+download). Every later run takes about 10–20 seconds.
 
 ### 3. See the results
 
@@ -118,7 +120,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/out:/app/out" credence
 |---|---|
 | `make run SEED=7` | Same pipeline on a different simulated market (any number) |
 | `make price BOND=<id>` | One bond's valuation card in the terminal |
-| `make docker-test` | Run all 181 tests inside the container |
+| `make docker-test` | Run all 182 tests inside the container |
 | `make check` | Lint, strict type checks and tests (needs [uv](https://docs.astral.sh/uv/) locally) |
 | `make help` | List every target |
 
@@ -179,7 +181,7 @@ Each row was a real problem found during development, fixed and verified with a 
 | **Reproducibility** | Results differed in the 13th decimal between identical runs | **Byte-identical**, report included | Replaced thread-order-dependent parallel sums with sequential ones |
 | **Docker build context** | 649 MB (virtualenv and outputs included) | **~400 KB** | Allowlist `.dockerignore` |
 | **Container system setup** | 10 MB package index download (~21 s on a slow link) | **137 KB, ~2 s** | One pinned `.deb`, verified by SHA-256 against Debian's signed index |
-| **Rebuild after a code edit** | Re-downloaded ~110 MB of libraries | **Seconds** | Dependency layer built from the lockfile only, before project files are copied |
+| **Rebuild after a code edit** | Re-downloaded ~125 MB of libraries | **Seconds** | Dependency layer built from the lockfile only, before project files are copied |
 
 How each was found, including the mistakes, is recorded in
 [docs/AUDIT_LOG.md](docs/AUDIT_LOG.md).
@@ -239,17 +241,30 @@ How each was found, including the mistakes, is recorded in
 ## Use your own data
 
 No code changes needed. Synthetic and real data go through the **same loader**, so every test
-run also exercises the real-data path.
+run also exercises the real-data path. Run these from the project folder after `make run` (or
+`make build`), which creates the `credence:latest` image:
 
 ```bash
-credence template ./mydata          # blank CSV templates + a column guide
-credence validate --data ./mydata   # checks everything, explains each problem
-credence run --data ./mydata        # full pipeline on your data
+mkdir -p mydata out      # create the folders first, so they stay owned by you
 
-# with Docker
+# 1. Blank templates and a column guide (DATA_GUIDE.md). Fill them in, or try step 1b instead.
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/mydata:/data" credence:latest template /data
+
+# 1b. Optional: realistic sample files in the same format, to try the flow end to end
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/mydata:/data" credence:latest simulate /data
+
+# 2. Check the files: every problem explained by file, row and reason (nothing is valued)
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/mydata:/data" -v "$PWD/out:/app/out" \
-  credence:latest run --data /data
+  credence:latest validate --data /data --out /app/out/validation
+
+# 3. Value every bond and build the report in ./out
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/mydata:/data" -v "$PWD/out:/app/out" \
+  credence:latest run --data /data --out /app/out
 ```
+
+With a local Python setup (`make setup`, needs [uv](https://docs.astral.sh/uv/)), the same steps are
+`uv run credence template ./mydata`, `uv run credence validate --data ./mydata` and
+`uv run credence run --data ./mydata`.
 
 - **Three files**, CSV or Parquet: `bonds`, `trades`, `gsec_curve`.
 - **Your own format.** An optional `mapping.json` handles other column names (e.g. `ISIN`), rates
@@ -264,7 +279,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/mydata:/data" -v "$PWD/out:/
 
 | | |
 |---|---|
-| **Automated tests** | **181**: 158 unit · 6 property-based (Hypothesis, 500 examples each in CI) · 2 QuantLib parity (1,000 random bonds each per run; 20,000 in a one-off sweep) · 15 end-to-end |
+| **Automated tests** | **182**: 159 unit · 6 property-based (Hypothesis, 500 examples each in CI, fixed seed so results repeat) · 2 QuantLib parity (1,000 random bonds each per run; 20,000 in a one-off sweep) · 15 end-to-end |
 | **Coverage** | **96%** of lines and branches |
 | **Static checks** | `mypy --strict` and `ruff`, zero warnings; pytest treats any warning as an error |
 | **Statistical tests** | Ranges cover as promised on exchangeable data; recover after a simulated shock; each evidence group is calibrated; same-day trades cannot see each other (verified by deliberately breaking the rule) |

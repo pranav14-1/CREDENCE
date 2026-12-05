@@ -16,12 +16,12 @@ help: ## Show available targets
 # ------------------------------------------------------------------ Docker ---
 
 run: build ## Build the container and run the full pipeline (evaluator entry point)
-	@mkdir -p $(OUT)
-	docker run --rm --user $(UID):$(GID) -v $(OUT):/app/out $(IMAGE) run --seed $(SEED) --out /app/out
+	@mkdir -p "$(OUT)"
+	docker run --rm --user $(UID):$(GID) -v "$(OUT):/app/out" $(IMAGE) run --seed $(SEED) --out /app/out
 
 price: ## One bond's valuation card from the last run, e.g. make price BOND=SYN0005B00
 	@test -n "$(BOND)" || (echo "usage: make price BOND=<bond id>" && exit 1)
-	docker run --rm --user $(UID):$(GID) -v $(OUT):/app/out $(IMAGE) price $(BOND) --run /app/out
+	docker run --rm --user $(UID):$(GID) -v "$(OUT):/app/out" $(IMAGE) price "$(BOND)" --run /app/out
 
 build: ## Build the production image
 	docker build --target runtime -t $(IMAGE) .
@@ -36,7 +36,7 @@ setup: ## Create the local virtualenv exactly from uv.lock
 	uv sync --frozen
 
 local-run: setup ## Run the pipeline without Docker
-	uv run --frozen credence run --seed $(SEED) --out $(OUT)
+	uv run --frozen credence run --seed $(SEED) --out "$(OUT)"
 
 test: setup ## Fast test suite (skips tests marked slow)
 	uv run --frozen pytest -m "not slow"

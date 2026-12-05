@@ -51,6 +51,24 @@ class TestClosedForm:
         r = price_bond(_bond(coupon_rate=0.0), date(2024, 3, 15), 0.07)
         assert r.modified_duration[0] == pytest.approx(5 / 1.07, rel=1e-12)
 
+    def test_redemption_due_now_in_30_360_is_par_at_any_yield(self) -> None:
+        """30/360 counts 30 Mar → 31 Mar as zero days, so nothing is left to discount.
+
+        Regression: Hypothesis found this case against an over-strict "price always falls
+        as yield rises" property (see docs/AUDIT_LOG.md, entry 10).
+        """
+        b = _bond(
+            coupon_rate=0.0,
+            frequency=Frequency.SEMIANNUAL,
+            day_count=DayCount.THIRTY_360,
+            issue_date=date(2014, 6, 1),
+            maturity_date=date(2015, 3, 31),
+        )
+        for y in (0.0, 0.07, 0.25):
+            r = price_bond(b, date(2015, 3, 30), y)
+            assert r.dirty[0] == 100.0
+            assert r.modified_duration[0] == 0.0
+
     def test_accrued_halfway_through_period(self) -> None:
         # 2024-03-15 → 2025-03-15 is 365 days; 2024-09-14 is 183 days in.
         acc = accrued_interest(BondBook.from_bonds([_bond()]), date(2024, 9, 14))

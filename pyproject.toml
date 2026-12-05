@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "CREDENCE: illiquid bond valuation with calibrated, regime-adaptive uncertainty (Yubi Challenge, Problem 2)"
 readme = "README.md"
 authors = [
-    { name = "Pranav", email = "thakurpranav14.1@gmail.com" }
+    { name = "Pranav Kumar Thakur", email = "thakurpranav14.1@gmail.com" }
 ]
 requires-python = "==3.12.*"
 # Exact pins: the build must be bit-for-bit reproducible. uv.lock additionally pins
