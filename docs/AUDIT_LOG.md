@@ -1,4 +1,4 @@
-# AI Assistance Audit Log (working notes → condensed into SUBMISSION.md §8)
+# Audit Log
 
 ## 1. Wrong unit assumption in a duration bound (Phase 1)
 - **What the AI generated:** a property test asserting Macaulay duration ≤ *calendar* years to maturity (`days / 365`).

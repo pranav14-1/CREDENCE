@@ -58,3 +58,8 @@ RUN uv sync --frozen
 COPY tests ./tests
 ENV PATH="/app/.venv/bin:${PATH}" PYTHONHASHSEED=0 HYPOTHESIS_PROFILE=ci
 CMD ["pytest", "-p", "no:cacheprovider"]
+
+# ---------------------------------------------------------------- default ---
+# The last stage is what a plain `docker build .` produces, so it must be the app, not
+# the test runner. `make run` targets `runtime` directly and never builds the test stage.
+FROM runtime AS app

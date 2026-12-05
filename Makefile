@@ -8,7 +8,7 @@ UID     := $(shell id -u)
 GID     := $(shell id -g)
 
 .DEFAULT_GOAL := help
-.PHONY: help run build docker-test setup local-run test test-all lint format typecheck check clean
+.PHONY: help run price build docker-test setup local-run test test-all lint format typecheck check clean
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -18,6 +18,10 @@ help: ## Show available targets
 run: build ## Build the container and run the full pipeline (evaluator entry point)
 	@mkdir -p $(OUT)
 	docker run --rm --user $(UID):$(GID) -v $(OUT):/app/out $(IMAGE) run --seed $(SEED) --out /app/out
+
+price: ## One bond's valuation card from the last run, e.g. make price BOND=SYN0005B00
+	@test -n "$(BOND)" || (echo "usage: make price BOND=<bond id>" && exit 1)
+	docker run --rm --user $(UID):$(GID) -v $(OUT):/app/out $(IMAGE) price $(BOND) --run /app/out
 
 build: ## Build the production image
 	docker build --target runtime -t $(IMAGE) .
