@@ -41,3 +41,14 @@
 - **How it surfaced:** an edge-case run with no marketable trades at all (`--min-lot-cr 100000`) crashed with a length mismatch, and a review of the unpriced-bond path showed such a bond would have been labelled `OK`.
 - **Diagnosis:** the empty case built one more "day end" than "day start". `zip(..., strict=True)` turned what would have been silent mispairing into a loud error. Separately, "no price" was not treated as a reason for review.
 - **Fix:** explicit empty-input path (cold start → wide fallback ranges, every bond flagged REVIEW with the reason), and "no G-sec curve within staleness limit" added as a review reason. Regression tests cover both. A mutation check (deliberately breaking the same-day rule) confirmed the causality test fails when it should.
+
+## 8. Results from two different runs side by side (pre-existing, fixed in Phase 5)
+- **What the AI generated:** a pipeline that wrote each output file at the end of a run, straight into `out/`.
+- **How it surfaced:** a deliberate check before adding more outputs: run a full synthetic market, then a tiny dataset into the same folder. The second run skipped the models (too few trades), so it never overwrote `valuations.csv`, `predictions.parquet` or `range_backtest.parquet`. Those files from the *first* run sat beside the second run's manifest.
+- **Diagnosis:** outputs had no ownership. Any consumer (an evaluator, a downstream job, `credence price`) would read another dataset's valuations as current, a silent and serious failure for a valuation system.
+- **Fix:** an artifact registry. Each run clears every registered output first, writes each file to a temp name and renames it into place atomically, and records size and SHA-256 in the manifest along with the input files' hashes. `credence price` refuses files whose checksum no longer matches. Regression tests cover the stale-file scenario, a crash mid-write and a tampered file.
+
+## 9. Placeholder packages and a second non-determinism (Phase 5)
+- **What surfaced:** (a) the new `evaluation.py` would not import: an empty Phase 0 placeholder package `evaluation/` shadowed it, and another (`calibration/`) duplicated the real `uncertainty/` package; (b) the byte-reproducibility test failed for `evaluation.json` in the 15th significant digit.
+- **Diagnosis:** (a) scaffolding that outlived its purpose; (b) the same parallel-summation effect as entry 5, now in per-group averages for the report.
+- **Fix:** removed the placeholders. Added one deterministic group-mean helper (sequential `np.bincount` sums), audited every `group_by` in the codebase (only float means were affected; counts and true/false shares are exact), and verified identical hashes for `evaluation.json` and `report.html` across three fresh runs.

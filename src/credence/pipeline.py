@@ -1,4 +1,4 @@
-"""End-to-end pipeline: data → validation → G-sec curves → spreads → models → calibrated ranges.
+"""End-to-end pipeline: data → validation → curves → spreads → models → ranges → report.
 
 Each stage is timed and summarized. Timings go into ``run_manifest.json`` and the
 terminal, so it is always visible where the time goes.
@@ -11,18 +11,21 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import polars as pl
 
+from credence import __version__
+from credence.artifacts import ArtifactStore, fingerprint_inputs
 from credence.config import RunConfig
 from credence.curve import CurveSet
 from credence.data import Dataset, QualityReport, load_dataset
 from credence.errors import InsufficientEvidence
+from credence.evaluation import Evaluation, evaluate
 from credence.market_sim import SimConfig, simulate
 from credence.models import BondFrame, ModelRun, run_models
 from credence.observations import ObservationConfig, build_observations
 from credence.pricing import BondBook
+from credence.report import ReportInputs, build_report
 from credence.uncertainty import Calibration, calibrate
 from credence.uncertainty.ranges import valuation_table
 
@@ -64,6 +67,10 @@ class PipelineResult:
     models_skipped: str | None = None
     """Why the model stage did not run (e.g. too few trades), if it did not."""
     calibration: Calibration | None = None
+    evaluation: Evaluation | None = None
+    store: ArtifactStore | None = None
+    inputs: dict[str, str] = field(default_factory=dict)
+    """SHA-256 of each input file."""
 
 
 def run_pipeline(
@@ -71,8 +78,9 @@ def run_pipeline(
 ) -> PipelineResult:
     """Run every stage. ``with_models=False`` stops after the data checks (``validate``)."""
     log = log or StageLog()
+    store = ArtifactStore(cfg.output_dir)
+    store.clear()  # never leave a previous run's results beside this run's
     out = cfg.output_dir
-    out.mkdir(parents=True, exist_ok=True)
 
     data_dir = cfg.data_dir
     if data_dir is None:
@@ -158,21 +166,71 @@ def run_pipeline(
             d.append(f"{calib.metrics['n_valued']:,} valuations")
             d.append(f"{calib.metrics['n_abstained']} flagged for review")
 
-    quality.write(out)
-    diag.write_csv(out / "curve_fit.csv")
-    if obs.height:
-        obs.write_parquet(out / "observations.parquet")
-    if models is not None:
-        models.predictions.write_parquet(out / "predictions.parquet")
-        models.tuning.write_csv(out / "model_tuning.csv")
-    if calib is not None:
-        calib.valuations.write_parquet(out / "valuations.parquet")
-        valuation_table(calib, dataset.bonds).write_csv(out / "valuations.csv")
-        calib.backtest.write_parquet(out / "range_backtest.parquet")
+    inputs = fingerprint_inputs(data_dir)
+    evaluation: Evaluation | None = None
+    report: str | None = None
+    if with_models:
+        with log.stage("Evaluate & report") as d:
+            if models is not None and calib is not None:
+                evaluation = evaluate(models, calib, data_dir)
+                if evaluation.wis:
+                    d.append(
+                        f"interval score {evaluation.wis['CREDENCE']:.1f} vs normal curve "
+                        f"{evaluation.wis['Normal curve']:.1f}"
+                    )
+            report = build_report(
+                ReportInputs(
+                    version=__version__,
+                    seed=cfg.seed,
+                    data_source=source,
+                    quality=quality,
+                    bonds=dataset.bonds,
+                    models=models,
+                    models_skipped=skipped,
+                    calibration=calib,
+                    evaluation=evaluation,
+                    input_fingerprint=inputs,
+                )
+            )
+            d.append("report.html")
+
+    _publish(store, quality, diag, obs, models, calib, evaluation, report, dataset)
     return PipelineResult(
-        dataset, quality, curves, obs, tuple(log.records), source, models, skipped, calib
-    )
+        dataset, quality, curves, obs, tuple(log.records), source, models, skipped, calib,
+        evaluation, store, inputs,
+    )  # fmt: skip
 
 
-def write_manifest(path: Path, manifest: dict[str, object]) -> None:
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True, default=str) + "\n")
+def _publish(
+    store: ArtifactStore,
+    quality: QualityReport,
+    diag: pl.DataFrame,
+    obs: pl.DataFrame,
+    models: ModelRun | None,
+    calib: Calibration | None,
+    evaluation: Evaluation | None,
+    report: str | None,
+    dataset: Dataset,
+) -> None:
+    """Write every output atomically (temp file + rename), recording its checksum."""
+    store.write_text("data_quality.json", json.dumps(quality.summary(), indent=2) + "\n")
+    store.write("rejected_rows.csv", quality.rejections_frame().write_csv)
+    store.write("curve_fit.csv", diag.write_csv)
+    if obs.height:
+        store.write("observations.parquet", obs.write_parquet)
+    if models is not None:
+        store.write("predictions.parquet", models.predictions.write_parquet)
+        store.write("model_tuning.csv", models.tuning.write_csv)
+    if calib is not None:
+        store.write("valuations.parquet", calib.valuations.write_parquet)
+        store.write("valuations.csv", valuation_table(calib, dataset.bonds).write_csv)
+        store.write("range_backtest.parquet", calib.backtest.write_parquet)
+    if evaluation is not None:
+        body = json.dumps(evaluation.to_json(), indent=2, default=str)
+        store.write_text("evaluation.json", body + "\n")
+    if report is not None:
+        store.write_text("report.html", report)
+
+
+def manifest_text(manifest: dict[str, object]) -> str:
+    return json.dumps(manifest, indent=2, sort_keys=True, default=str) + "\n"

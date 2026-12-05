@@ -22,23 +22,26 @@ through market shocks.
 | **Valuation accuracy** | On unseen later trades, **35% more accurate** than carrying the last trade forward and **59% more** than matrix pricing (19.7 vs 30.3 vs 47.6 bp) |
 | **Honest ranges** | Promised 80 / 90 / 95% → delivered **80.9 / 90.0 / 95.0%** on unseen trades. The model's own normal-curve ranges managed only 73 / 81 / 87% |
 | **Ranges hold in stress** | 90% range delivered **89.4–90.9% in all 12 markets**; worst single month 84–88%, vs as low as 63% for normal-curve ranges in a liquidity drought |
+| **Proper scoring rules** | Interval score (penalises both misses and needless width) beats normal-curve ranges at every level: 90% range **171 vs 182**, 95% range **249 vs 286**; combined weighted interval score **10.5 vs 11.0** |
 | **Robust out of sample** | Beats both baselines in **12 of 12** markets (4 stress scenarios × 3 seeds): **32–52% lower error** than the better of the two |
-| **End-to-end run** | 674 bonds and 6,575 trades, including model tuning and calibration, in **~11 seconds**; `make run` ≈ 20 s with a warm image |
+| **End-to-end run** | 674 bonds and 6,575 trades, from raw files to the HTML report, in **~13 seconds**; `make run` ≈ 18 s with a warm image (limit: 3 min) |
 | **Spread recovery** | Average error vs. ground truth **−0.4 bp**: no bias. Typical gap ~6 bp, which is the trade noise itself |
 | **G-sec curve fit** | **0.7 bp** average error across 492 trading days |
 | **Bad-data handling** | 31 planted errors in a messy file: **all 31 caught and explained**, 6,550 good rows still processed |
-| **Test suite** | **162 automated tests** (unit, property-based, QuantLib parity, end-to-end), passing locally and in Docker |
-| **Reproducibility** | Every dependency pinned and hash-locked. Same seed → byte-identical outputs, models included |
+| **Test suite** | **181 automated tests** (unit, property-based, QuantLib parity, end-to-end), passing locally and in Docker |
+| **Reproducibility** | Every dependency pinned and hash-locked. Same seed → byte-identical outputs, report included; every output's SHA-256 recorded in the manifest |
 
 ---
 
 ## Quick start
 
 ```bash
-make run        # builds the pinned Docker image and runs the full pipeline → ./out
+make run                                          # build the pinned image, run everything → ./out
+open out/report.html                              # the valuation report (any browser, works offline)
+docker run --rm -v "$PWD/out:/app/out" credence:latest price SYN0005B00 --run /app/out   # one bond
 ```
 
-Needs only Docker and Make. The pipeline itself runs in about 11 seconds. A first-time build
+Needs only Docker and Make. The pipeline itself runs in about 13 seconds. A first-time build
 mostly downloads about 110 MB of pinned Python libraries (around a minute on a normal
 connection); later builds reuse them and take seconds.
 
@@ -46,6 +49,7 @@ connection); later builds reuse them and take seconds.
 |---|---|
 | `make run` | Build and run end to end on a synthetic market |
 | `make run SEED=7` | Same, with a different random market |
+| `credence price <bond> [--json]` | One bond's valuation card: price, 80/90/95% ranges, evidence, where the uncertainty comes from |
 | `make docker-test` | Run the full test suite inside the container |
 | `make check` | Lint, strict type checks and tests (the CI gate) |
 | `make setup` / `make local-run` | Run without Docker (needs [uv](https://docs.astral.sh/uv/)) |
@@ -90,6 +94,7 @@ An exact pricing engine turns the spread back into a ₹ price.
 
 | Area | Before | After | How |
 |---|---|---|---|
+| **Stale results** | A run whose model step was skipped left the *previous* run's `valuations.csv` beside the new manifest | **Impossible** | Each run first clears every registered output, writes each file atomically (temp file + rename) and records its checksum |
 | **Range reliability** | Model's own normal-curve 90% range: 81% hit rate (73% in the worst month) | **90.0%** (86% worst month) | Online conformal calibration per evidence group, with adaptive α after shocks |
 | **Accuracy on unseen trades** | Last trade carried forward: 30.3 bp | **19.7 bp** | Kalman filter with sector, issuer and bond layers; adding the issuer layer alone cut error 20.6 → 19.6 bp |
 | **Outlier detection** | 18% precision; flagged *genuine* crash trades | **81% precision**, recall 19% → **45%** | Compare each trade with its own bond's nearby trades, not a broad rating group |
@@ -109,8 +114,10 @@ crash. The diagnosis is recorded in [docs/AI_AUDIT_LOG.md](docs/AI_AUDIT_LOG.md)
 
 | File | For | Contents |
 |---|---|---|
+| `report.html` | Everyone | Self-contained report: accuracy vs baselines, are the ranges honest, behaviour through a shock, one bond up close, searchable valuation table. Light theme, opens offline |
 | `valuations.csv` | Portfolio / risk teams | One row per bond: price, 80/90/95% price ranges, yield, spread, evidence (traded / issuer / sector / matrix), status OK or REVIEW with the reason |
-| `run_manifest.json` | Audit | Versions, config, stage timings, accuracy and range-check results |
+| `run_manifest.json` | Audit | Versions, config, stage timings, results, and the SHA-256 of every input and output file |
+| `evaluation.json` | Model validation | Accuracy, coverage, interval scores, calibration curve, monthly coverage, per-evidence results |
 | `data_quality.json`, `rejected_rows.csv` | Data owners | Every rejected row with its reason |
 | `range_backtest.parquet` | Model validation | Every past forecast, its range and whether the trade landed inside |
 | `predictions.parquet`, `valuations.parquet` | Analysts | Full model detail, including the uncertainty breakdown (market / issuer / bond / trade noise) |
@@ -168,6 +175,9 @@ docker run --rm -v "$PWD/mydata:/data" -v "$PWD/out:/app/out" credence:latest ru
     A bond with no fresh G-sec curve gets no price at all, only a REVIEW row with the reason.
 - **Honest about uncertainty.** Trades with too few neighbours to judge are marked
   `insufficient` rather than guessed at.
+- **Outputs you can trust.** No file from an earlier run survives a new one; no half-written file
+  survives a crash; `credence price` refuses result files whose checksum no longer matches the
+  manifest.
 
 ---
 
@@ -193,8 +203,11 @@ src/credence/
 ├── observations.py  trades → credit spreads, lot and outlier flags
 ├── models/        peer (matrix) model, Kalman filter, gated LightGBM, valuations
 ├── uncertainty/   online conformal ranges, out-of-distribution guard
+├── evaluation.py  scoring vs baselines: MAE, interval score, WIS, calibration curve
+├── report/        self-contained HTML report
+├── artifacts.py   atomic, checksummed outputs
 ├── pipeline.py    timed end-to-end stages
-└── cli.py         credence run | simulate | template | validate
+└── cli.py         credence run | price | simulate | template | validate
 tests/             unit · property-based · QuantLib parity · end-to-end
 docs/              AI audit log
 ```
@@ -208,7 +221,7 @@ docs/              AI audit log
 | 2 | Data layer, market simulator, G-sec curve, spreads | ✅ |
 | 3 | Spread models: similar bonds, Kalman filter, gated LightGBM | ✅ |
 | 4 | Calibrated ranges: conformal, per-segment, shock-adaptive | ✅ |
-| 5 | Evaluation vs. baselines + HTML report | ⏳ |
+| 5 | Evaluation vs. baselines, HTML report, `credence price` | ✅ |
 
 ---
 

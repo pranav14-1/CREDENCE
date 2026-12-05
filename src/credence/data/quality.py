@@ -55,14 +55,17 @@ class QualityReport:
     def write(self, out_dir: Path) -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "data_quality.json").write_text(json.dumps(self.summary(), indent=2) + "\n")
-        pl.DataFrame(
+        self.rejections_frame().write_csv(out_dir / "rejected_rows.csv")
+
+    def rejections_frame(self) -> pl.DataFrame:
+        return pl.DataFrame(
             {
                 "table": [r.table for r in self.rejections],
                 "row": [r.row for r in self.rejections],
                 "reason": [r.reason for r in self.rejections],
             },
             schema={"table": pl.String, "row": pl.Int64, "reason": pl.String},
-        ).write_csv(out_dir / "rejected_rows.csv")
+        )
 
 
 def _short(reason: str, limit: int = 90) -> str:

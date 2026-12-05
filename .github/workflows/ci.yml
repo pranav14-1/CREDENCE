@@ -36,5 +36,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build and run end to end (must finish in < 3 min)
         run: timeout 180 make run
-      - name: Check output
-        run: test -s out/run_manifest.json
+      - name: Check outputs
+        run: |
+          test -s out/run_manifest.json
+          test -s out/report.html
+          test -s out/valuations.csv
+          docker run --rm -v "$PWD/out:/app/out" credence:latest price \
+            "$(sed -n 2p out/valuations.csv | cut -d, -f1)" --run /app/out

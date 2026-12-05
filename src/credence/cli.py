@@ -4,29 +4,34 @@ credence run       full pipeline (synthetic market, or --data DIR for real data)
 credence simulate  write a synthetic dataset in the published format
 credence template  write blank input templates and a column guide
 credence validate  check a dataset and explain every problem, without valuing
+credence price     one bond's valuation card from the latest run
 credence version   print the version
 """
 
 from __future__ import annotations
 
+import json
 import platform
 import time
 from dataclasses import asdict
+from difflib import get_close_matches
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Any
 
+import polars as pl
 import typer
 from rich.console import Console
 from rich.table import Table
 
 from credence import __version__
+from credence.artifacts import sha256_file
 from credence.config import RunConfig
 from credence.contracts.enums import Scenario
 from credence.data import write_templates
 from credence.errors import CredenceError
 from credence.market_sim import SimConfig, simulate
-from credence.pipeline import PipelineResult, StageLog, StageRecord, run_pipeline, write_manifest
+from credence.pipeline import PipelineResult, StageLog, StageRecord, manifest_text, run_pipeline
 from credence.uncertainty.ranges import level_tag
 
 app = typer.Typer(
@@ -217,7 +222,14 @@ def run(
         }
         | _model_manifest(result)
     )
-    write_manifest(cfg.output_dir / "run_manifest.json", manifest)
+    store = result.store
+    if store is not None:
+        manifest |= {"inputs_sha256": result.inputs, "artifacts": dict(store.written)}
+        store.write_text("run_manifest.json", manifest_text(manifest))
+        if "report.html" in store.written:
+            console.print(
+                f" Report → [bold]{cfg.output_dir / 'report.html'}[/]  (open in a browser)"
+            )
     console.rule(style="dim")
     console.print(f" Outputs → [bold]{cfg.output_dir}/[/]   Total [cyan]{elapsed:.1f}s[/]")
 
@@ -272,6 +284,128 @@ def validate(
     rejected = len(result.quality.rejections)
     verdict = "[green]✔ ready[/]" if not rejected else f"[yellow]! {rejected} row(s) set aside[/]"
     console.print(f" {verdict} · details: {out}/data_quality.json, {out}/rejected_rows.csv")
+
+
+@app.command()
+def price(
+    bond_id: Annotated[str, typer.Argument(help="Bond identifier (e.g. ISIN).")],
+    run_dir: Annotated[
+        Path, typer.Option("--run", help="Output folder of a previous `credence run`.")
+    ] = Path("out"),
+    as_json: Annotated[bool, typer.Option("--json", help="Print machine-readable JSON.")] = False,
+) -> None:
+    """Show one bond's valuation card from the latest run: price, ranges and why."""
+    try:
+        card = _load_card(run_dir, bond_id)
+    except CredenceError as e:
+        raise _fail(e) from e
+    if as_json:
+        console.print_json(json.dumps(card, default=str))
+        return
+    _print_card(card)
+
+
+def _load_card(run_dir: Path, bond_id: str) -> dict[str, Any]:
+    parquet, table = run_dir / "valuations.parquet", run_dir / "valuations.csv"
+    if not parquet.exists() or not table.exists():
+        raise CredenceError(
+            f"no valuations in {run_dir}/: run `credence run --out {run_dir}` first"
+        )
+    manifest_path = run_dir / "run_manifest.json"
+    if manifest_path.exists():
+        recorded = json.loads(manifest_path.read_text()).get("artifacts", {})
+        for f in (parquet, table):
+            want = recorded.get(f.name, {}).get("sha256")
+            if want and want != sha256_file(f):
+                raise CredenceError(
+                    f"{f.name} does not match the checksum recorded by its run; re-run "
+                    "`credence run` rather than trusting an edited file"
+                )
+    full = pl.read_parquet(parquet).filter(pl.col("bond_id") == bond_id)
+    if full.is_empty():
+        known = pl.read_parquet(parquet, columns=["bond_id"])["bond_id"].to_list()
+        close = get_close_matches(bond_id, known, n=3)
+        hint = f" Did you mean: {', '.join(close)}?" if close else ""
+        raise CredenceError(f"bond {bond_id!r} is not in this run's valuations.{hint}")
+    row = full.row(0, named=True)
+    rating = (
+        pl.read_csv(table, columns=["bond_id", "rating"], infer_schema=False)
+        .filter(pl.col("bond_id") == bond_id)["rating"]
+        .to_list()
+    )
+    levels = sorted(
+        {c.removeprefix("price_lo_") for c in full.columns if c.startswith("price_lo_")},
+        key=float,
+    )
+    return {
+        "bond_id": bond_id,
+        "as_of": str(row["as_of"]),
+        "issuer_id": row["issuer_id"],
+        "sector": row["sector"],
+        "rating": rating[0] if rating else None,
+        "status": "REVIEW" if row["abstained"] else "OK",
+        "review_reason": row["review_reason"] or None,
+        "clean_price": row["clean_price"],
+        "accrued": row["accrued"],
+        "dirty_price": row["dirty_price"],
+        "ytm_pct": row["ytm"] * 100,
+        "spread_bps": row["spread_bps"],
+        "ranges": {
+            f"{lv}%": {
+                "price": [row[f"price_lo_{lv}"], row[f"price_hi_{lv}"]],
+                "spread_bps": [row[f"spread_lo_{lv}"], row[f"spread_hi_{lv}"]],
+            }
+            for lv in levels
+        },
+        "evidence": row["evidence"],
+        "days_since_trade": row["days_since_trade"],
+        "uncertainty_share": {
+            k.removeprefix("unc_"): row[k] for k in full.columns if k.startswith("unc_")
+        },
+        "range_method": row["range_method"],
+    }
+
+
+_EVIDENCE_TEXT = {
+    "traded": "its own recent trades",
+    "issuer": "recent trades in the same issuer's other bonds",
+    "sector": "recent trades in its sector",
+    "matrix": "similar bonds only (no recent trades nearby)",
+}
+
+
+def _print_card(c: dict[str, Any]) -> None:
+    status = (
+        "[green]✔ OK[/]"
+        if c["status"] == "OK"
+        else f"[yellow]! REVIEW[/] [dim]{c['review_reason']}[/]"
+    )
+    console.print(
+        f"[bold]{c['bond_id']}[/] · {c['issuer_id']} · {c['sector']} · {c['rating'] or '?'} · "
+        f"as of {c['as_of']}   {status}"
+    )
+    console.rule(style="dim")
+    if c["clean_price"] is None or c["clean_price"] != c["clean_price"]:
+        console.print(" No price: no fresh G-sec curve for this date.")
+        return
+    console.print(
+        f" Price   [bold]₹{c['clean_price']:.2f}[/] clean  (+ accrued {c['accrued']:.2f} = "
+        f"{c['dirty_price']:.2f} dirty)   yield {c['ytm_pct']:.2f}% · spread "
+        f"{c['spread_bps']:.0f} bp"
+    )
+    table = Table(box=None, pad_edge=False, show_header=True)
+    for col in ("range", "price (₹)", "spread (bp)"):
+        table.add_column(col, justify="left" if col == "range" else "right")
+    for lv, r in c["ranges"].items():
+        lo, hi = r["price"]
+        slo, shi = r["spread_bps"]
+        table.add_row(lv, f"{lo:.2f} – {hi:.2f}", f"{slo:.0f} – {shi:.0f}")
+    console.print(table)
+    days = c["days_since_trade"]
+    traded = "never traded" if days >= 10_000 else f"last traded {days} business days ago"
+    console.print(f" Based on {_EVIDENCE_TEXT.get(c['evidence'], c['evidence'])}; {traded}.")
+    shares = " · ".join(f"{k.replace('_', ' ')} {v:.0%}" for k, v in c["uncertainty_share"].items())
+    console.print(f" Uncertainty comes from: {shares}")
 
 
 @app.command(name="version")

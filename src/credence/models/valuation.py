@@ -96,6 +96,8 @@ class ModelRun:
     """Every trade from warm-up on, with the forecast made *before* it was seen."""
     valuations: pl.DataFrame
     """One row per live bond at the as-of date."""
+    test: pl.DataFrame
+    """Test-window trades with CREDENCE and baseline forecasts side by side."""
     metrics: dict[str, float] = field(default_factory=dict)
     filter_stats: dict[str, int] = field(default_factory=dict)
 
@@ -238,6 +240,7 @@ def run_models(
     )
 
     valuations = _valuations(run, bf, book, curves, booster, periods, cfg)
+    test = _test_frame(obs, pred, bf, periods)
     return ModelRun(
         periods=periods,
         peer=peer,
@@ -246,7 +249,8 @@ def run_models(
         gate=gate,
         predictions=pred,
         valuations=valuations,
-        metrics=_test_metrics(obs, pred, peer, bf, periods),
+        test=test,
+        metrics=_test_metrics(test),
         filter_stats={"gated": run.n_gated, "regime": run.n_regime},
     )
 
@@ -335,37 +339,48 @@ def _valuations(
     )
 
 
-def _test_metrics(
-    obs: pl.DataFrame, pred: pl.DataFrame, peer: PeerModel, bf: BondFrame, periods: Periods
-) -> dict[str, float]:
-    """Mean absolute error (bp) on marketable test trades, against two simple baselines.
+def _test_frame(
+    obs: pl.DataFrame, pred: pl.DataFrame, bf: BondFrame, periods: Periods
+) -> pl.DataFrame:
+    """Marketable test-window trades with every method's forecast side by side.
 
-    * last trade: carry the bond's own previous traded spread forward;
+    * last_trade: the bond's own previous traded spread, carried forward;
     * peer: matrix pricing refitted on all trades before the test window.
-    Scored on the trades where every method has a forecast, so the comparison is fair.
+    Only trades where every method has a forecast are kept, so comparisons are fair.
     """
     carry = obs.with_columns(pl.col("spread_bps").shift(1).over("bond_id").alias("last_trade"))
     test = (
         pred.filter(~_before(periods.valid_end) & pl.col("is_marketable"))
         .join(carry.select("source_row", "last_trade"), on="source_row")
         .drop_nulls("last_trade")
+        .sort("trade_date", "source_row")
     )
     if test.is_empty():
-        return {}
+        return test.with_columns(pl.lit(None, dtype=pl.Float64).alias("peer"))
     rows = np.array([bf.index[b] for b in test["bond_id"].to_list()], dtype=np.int64)
     on = test["trade_date"].to_numpy().astype("datetime64[D]")
     peer_now = PeerModel.fit(obs.filter(_before(periods.valid_end)), bf)
+    return test.with_columns(pl.Series("peer", peer_now.predict(bf, rows, on))).select(
+        "source_row", "trade_date", "bond_id", "sector", "evidence", "gated", "z",
+        "spread_bps", "pred_spread", "mean", "last_trade", "peer",
+    )  # fmt: skip
+
+
+def _test_metrics(test: pl.DataFrame) -> dict[str, float]:
+    """Mean absolute error (bp) of each method on the shared test trades."""
+    if test.is_empty():
+        return {}
     y = test["spread_bps"].to_numpy()
 
-    def mae(x: FloatArray) -> float:
-        return float(np.mean(np.abs(y - x)))
+    def mae(col: str) -> float:
+        return float(np.mean(np.abs(y - test[col].to_numpy())))
 
     z = test.filter(~pl.col("gated"))["z"]
     return {
         "n_test": float(test.height),
-        "mae_last_trade": mae(test["last_trade"].to_numpy()),
-        "mae_peer": mae(peer_now.predict(bf, rows, on)),
-        "mae_filter": mae(test["mean"].to_numpy()),
-        "mae_model": mae(test["pred_spread"].to_numpy()),
+        "mae_last_trade": mae("last_trade"),
+        "mae_peer": mae("peer"),
+        "mae_filter": mae("mean"),
+        "mae_model": mae("pred_spread"),
         "z_std": float(z.std() or 0.0),  # type: ignore[arg-type]
     }
