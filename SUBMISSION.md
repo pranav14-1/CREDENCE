@@ -4,7 +4,7 @@
 | **Candidate Name** | Pranav Kumar Thakur |
 | **Institution & Roll Identifier** | VIT Chennai \| 23BRS1136 |
 | **GitHub Repository Link** | https://github.com/pranav14-1/yubi-challenge-pranav |
-| **Target Commit Hash** | `TO_BE_FILLED_AT_FREEZE` |
+| **Target Commit Hash** | `fa6cd2fb07cafdb467d2109887bc410f6347112a` |
 
 ## 1. Problem Definition
 Indian corporate bonds trade rarely, yet funds mark them daily. Failures: stale last-trade prices, and "90%" ranges containing far fewer trades, worst after a credit shock. CREDENCE gives every bond a causal fair price with 80/90/95% ranges that hold coverage out of sample, flagging valuations it cannot trust.
