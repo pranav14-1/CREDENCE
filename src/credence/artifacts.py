@@ -1,6 +1,6 @@
 """Run outputs: written atomically, tracked with checksums, never mixed across runs.
 
-Two guarantees an evaluator or downstream system can rely on:
+Two guarantees a reviewer or downstream system can rely on:
 
 * **No stale files.** Every file a run can produce is registered in ``ARTIFACTS``.
   A run first removes all of them, so ``out/`` never holds a ``valuations.csv`` from

@@ -1,4 +1,4 @@
-# One-command entry points. `make run` is the evaluator path: it builds the pinned
+# One-command entry points. `make run` is the main path: it builds the pinned
 # container and runs the full pipeline end to end, writing artifacts to ./out.
 
 IMAGE   ?= credence:latest
@@ -15,7 +15,7 @@ help: ## Show available targets
 
 # ------------------------------------------------------------------ Docker ---
 
-run: build ## Build the container and run the full pipeline (evaluator entry point)
+run: build ## Build the container and run the full pipeline (main entry point)
 	@mkdir -p "$(OUT)"
 	docker run --rm --user $(UID):$(GID) -v "$(OUT):/app/out" $(IMAGE) run --seed $(SEED) --out /app/out
 

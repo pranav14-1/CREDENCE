@@ -20,7 +20,7 @@ class RunConfig(BaseModel):
     seed: int = Field(default=42, ge=0)
     output_dir: Path = Path("out")
     data_dir: Path | None = None
-    """Optional directory of real/evaluator data. If None, a synthetic market is generated."""
+    """Optional directory of real data. If None, a synthetic market is generated."""
 
     scenario: Scenario = Scenario.CREDIT_EVENT
     """Synthetic regime, used only when ``data_dir`` is None."""

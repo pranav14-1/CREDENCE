@@ -21,7 +21,7 @@
 ## 4. Look-ahead hiding inside a data-quality flag (Phase 3)
 - **What the AI generated:** the Phase 2 outlier flag (entry 3) was the natural input for the Phase 3 models: "skip trades flagged as outliers".
 - **How it surfaced:** reviewing the flag's definition before wiring it in: the neighbour window is ±30 days, so a trade is judged partly by trades that happen **after** it.
-- **Diagnosis:** using it in the models would leak the future. Backtest errors would look better than anything achievable live, exactly the kind of overfit the challenge tests for out of sample.
+- **Diagnosis:** using it in the models would leak the future. Backtest errors would look better than anything achievable live, exactly the kind of overfit that out-of-sample testing exists to catch.
 - **Fix:** the flag is kept for reporting only. The models select only causal columns, and the Kalman filter does its own causal outlier gating (|z| > 4, accepted only once confirmed by a later same-direction trade). A test flips every outlier flag and asserts the model output is unchanged.
 
 ## 5. Non-deterministic issuer effects (Phase 3)
@@ -45,7 +45,7 @@
 ## 8. Results from two different runs side by side (pre-existing, fixed in Phase 5)
 - **What the AI generated:** a pipeline that wrote each output file at the end of a run, straight into `out/`.
 - **How it surfaced:** a deliberate check before adding more outputs: run a full synthetic market, then a tiny dataset into the same folder. The second run skipped the models (too few trades), so it never overwrote `valuations.csv`, `predictions.parquet` or `range_backtest.parquet`. Those files from the *first* run sat beside the second run's manifest.
-- **Diagnosis:** outputs had no ownership. Any consumer (an evaluator, a downstream job, `credence price`) would read another dataset's valuations as current, a silent and serious failure for a valuation system.
+- **Diagnosis:** outputs had no ownership. Any consumer (a reviewer, a downstream job, `credence price`) would read another dataset's valuations as current, a silent and serious failure for a valuation system.
 - **Fix:** an artifact registry. Each run clears every registered output first, writes each file to a temp name and renames it into place atomically, and records size and SHA-256 in the manifest along with the input files' hashes. `credence price` refuses files whose checksum no longer matches. Regression tests cover the stale-file scenario, a crash mid-write and a tampered file.
 
 ## 9. Placeholder packages and a second non-determinism (Phase 5)
@@ -53,7 +53,7 @@
 - **Diagnosis:** (a) scaffolding that outlived its purpose; (b) the same parallel-summation effect as entry 5, now in per-group averages for the report.
 - **Fix:** removed the placeholders. Added one deterministic group-mean helper (sequential `np.bincount` sums), audited every `group_by` in the codebase (only float means were affected; counts and true/false shares are exact), and verified identical hashes for `evaluation.json` and `report.html` across three fresh runs.
 
-## 10. An over-strict property, found only in the container (final pre-freeze check)
+## 10. An over-strict property, found only in the container (final pre-release check)
 - **What the AI generated:** a property test asserting that a bond's price *strictly* falls whenever its yield rises.
 - **How it surfaced:** the final `make docker-test` (500 random examples per property) produced a counter-example: a zero-coupon 30/360 bond maturing 31 Mar 2015, settled 30 Mar 2015. Its price was exactly 100 at every yield. Earlier runs had passed because each run drew different random cases.
 - **Diagnosis:** 30/360 counts 30 Mar → 31 Mar as zero days, so the only remaining cash flow is due now and nothing is discounted. The engine was right (QuantLib agrees); the property was too strong. The second issue was process: a randomly seeded CI profile meant two people re-running the same commit could get different results.

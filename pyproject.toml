@@ -1,7 +1,7 @@
 [project]
 name = "credence"
 version = "0.1.0"
-description = "CREDENCE: illiquid bond valuation with calibrated, regime-adaptive uncertainty (Yubi Challenge, Problem 2)"
+description = "CREDENCE: illiquid bond valuation with calibrated, regime-adaptive uncertainty"
 readme = "README.md"
 authors = [
     { name = "Pranav Kumar Thakur", email = "thakurpranav14.1@gmail.com" }

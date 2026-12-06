@@ -8,7 +8,7 @@
 ![Types](https://img.shields.io/badge/mypy-strict-1f5fa6)
 ![Docker](https://img.shields.io/badge/run-one%20command-2496ed)
 
-*Yubi Engineering Campus Challenge · Problem 2: Illiquid Asset Valuation & Uncertainty Calibration*
+*A personal project by Pranav Kumar Thakur · illiquid bond valuation and uncertainty calibration*
 
 ---
 
@@ -71,8 +71,8 @@ Nothing else: no Python, no libraries. Everything runs inside a pinned container
 ### 2. Get the code and run it (one command)
 
 ```bash
-git clone https://github.com/pranav14-1/yubi-challenge-pranav.git
-cd yubi-challenge-pranav
+git clone https://github.com/pranav14-1/CREDENCE.git
+cd CREDENCE
 make run
 ```
 
